@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -23,6 +24,11 @@ func main() {
 	tmdbApiKey := getEnv("TMDB_API_KEY", "")
 	omdbApiKey := getEnv("OMDB_API_KEY", "")
 	serverApiKey := getEnv("API_KEY", "")
+	autoSeed := getEnv("AUTO_SEED", "true") == "true"
+	seedPages := 2
+	if p, err := strconv.Atoi(getEnv("AUTO_SEED_PAGES", "2")); err == nil && p > 0 {
+		seedPages = p
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -78,6 +84,39 @@ func main() {
 			log.Fatalf("[FATAL] Erro no servidor HTTP: %v", err)
 		}
 	}()
+
+	// Auto-seed em background caso o banco esteja vazio
+	if autoSeed && tmdbApiKey != "" {
+		go func() {
+			time.Sleep(2 * time.Second)
+			seedCtx, seedCancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			defer seedCancel()
+
+			count, err := titleRepo.Count(seedCtx)
+			if err != nil {
+				log.Printf("[WARN] Falha ao verificar contagem de títulos para auto-seed: %v", err)
+				return
+			}
+			if count == 0 {
+				log.Printf("[INFO] Banco vazio detectado. Disparando auto-seed inicial (%d páginas de populares)...", seedPages)
+				// Importa filmes populares
+				if resM, err := tmdbImporter.ImportBatch(seedCtx, "movie", "popular", seedPages); err != nil {
+					log.Printf("[WARN] Auto-seed filmes falhou: %v", err)
+				} else {
+					log.Printf("[INFO] Auto-seed filmes concluído: %v títulos importados", resM["imported"])
+				}
+				// Importa séries populares
+				if resT, err := tmdbImporter.ImportBatch(seedCtx, "tv", "popular", seedPages); err != nil {
+					log.Printf("[WARN] Auto-seed séries falhou: %v", err)
+				} else {
+					log.Printf("[INFO] Auto-seed séries concluído: %v títulos importados", resT["imported"])
+				}
+				log.Println("[INFO] Auto-seed concluído com sucesso!")
+			} else {
+				log.Printf("[INFO] Banco de dados já possui %d títulos cadastrados. Auto-seed ignorado.", count)
+			}
+		}()
+	}
 
 	<-stop
 	log.Println("[INFO] Desligando servidor...")

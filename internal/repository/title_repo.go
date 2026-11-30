@@ -267,3 +267,10 @@ func (r *TitleRepository) ListGenres(ctx context.Context) ([]model.Genre, error)
 	}
 	return genres, nil
 }
+
+// Count retorna a quantidade total de títulos cadastrados
+func (r *TitleRepository) Count(ctx context.Context) (int, error) {
+	var count int
+	err := r.db.QueryRow(ctx, "SELECT COUNT(*) FROM titles;").Scan(&count)
+	return count, err
+}

@@ -35,6 +35,8 @@ services:
       API_KEY: "${API_KEY:-minha_chave_secreta_123}"
       TMDB_API_KEY: "${TMDB_API_KEY:-422bed416174bf06efb272245ced4c7b}"
       OMDB_API_KEY: "${OMDB_API_KEY:-372060e4}"
+      AUTO_SEED: "${AUTO_SEED:-true}"
+      AUTO_SEED_PAGES: "${AUTO_SEED_PAGES:-2}"
     networks:
       - korpdb-net
 

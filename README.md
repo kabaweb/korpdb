@@ -2,143 +2,28 @@
 
 API REST de alta performance desenvolvida em **Go (Golang 1.22+)** e **PostgreSQL 16**, modelada com base na arquitetura de catálogo de mídia do **TMDb (The Movie Database)** e **IMDb**.
 
----
-
-## 1. Agente Go no OpenCode
-
-O OpenCode **já possui um agente nativo especializado em Go**:
-- **Nome:** `agente-go`
-- **Skill acoplada:** `go-microservices`
-- **Filosofia:** Ponytail Mode (Go Standard Library primeiro, roteamento nativo Go 1.22+, `pgxpool`, zero dependências desnecessárias, Dockerfile multi-stage com imagens < 20MB).
-
-Para acioná-lo a qualquer momento em novas sessões ou tarefas, basta mencionar ou selecionar o subagente `agente-go`.
+Oferece um catálogo centralizado com metadados em português (pt-BR), classificações indicativas por país (Brasil, EUA), busca textual rápida por trigramas (`pg_trgm`), e ingestão/sincronização automática com provedores externos (TMDb e OMDb/IMDb).
 
 ---
 
-## 2. Como Funcionam as APIs do TMDb e IMDb
+## 1. Características Principais
 
-### TMDb (The Movie Database)
-O TMDb adota uma modelagem relacional focada em catálogo e metadados comunitários:
-1. **Separação Filmes vs Séries:**
-   - Filmes são itens únicos com duração (`runtime`) e data de lançamento (`release_date`).
-   - Séries de TV (`tv`) são hierárquicas: **Série -> Temporadas (`seasons`) -> Episódios (`episodes`)**.
-2. **Classificação Etária (Content Ratings / Certifications):**
-   - O TMDb não tem uma classificação universal única. Em vez disso, mantém uma lista de certificações por país (código ISO 3166-1).
-   - Exemplo:
-     - `BR`: `L`, `10`, `12`, `14`, `16`, `18`
-     - `US`: `G`, `PG`, `PG-13`, `R`, `NC-17` (filmes) e `TV-Y`, `TV-PG`, `TV-14`, `TV-MA` (séries)
-     - `GB`: `U`, `PG`, `12A`, `15`, `18`
-   - No TMDb, filmes trazem isso no endpoint `/movie/{id}/release_dates`, enquanto séries trazem no endpoint `/tv/{id}/content_ratings`.
-3. **Pessoas e Créditos:**
-   - Uma entidade `person` é associada a produções através de tabelas relacionais (`cast` com `character` e `crew` com `department` e `job`).
-
-### IMDb
-O IMDb organiza dados por identificadores universais alfanuméricos:
-- Títulos usam prefixo `tt` (ex: `tt0111161`).
-- Pessoas usam prefixo `nm` (ex: `nm0000233`).
-- **Parental Guide:** Além da classificação por país, o IMDb detalha severidade por categoria (ex: Sexo e Nudez: Leve; Violência: Moderada; Drogas: Nenhuma).
+- **Auto-Seed na Inicialização:** Se o banco de dados estiver vazio, o KorpDB baixa automaticamente filmes e séries populares do TMDb em background sem travar o startup da aplicação.
+- **Catálogo Unificado:** Filmes e séries sob o mesmo modelo com suporte a temporadas, episódios, gêneros e classificação indicativa (Parental Guide).
+- **Classificação Etária Normalizada:** Censura por país (`BR`: L, 10, 12, 14, 16, 18; `US`: G, PG, PG-13, R, NC-17, TV-MA).
+- **Multi-Provedor:** Ingestão pontual ou em lote direto do TMDb e do IMDb/OMDb.
+- **Autenticação Simples:** Protegido por API Key via Header (`X-API-Key`), Bearer Token (`Authorization`) ou Query Param (`?api_key=`).
+- **Imagem Oficial Otimizada:** Publicada no GitHub Container Registry (`ghcr.io/kabaweb/korpdb:latest`) com tamanho menor que 20MB.
 
 ---
 
-## 3. Arquitetura da Solução KorpDB
+## 2. Autenticação e Segurança
 
-### Por que Go?
-- **Desempenho e Concorrência:** O `net/http` nativo gerencia milhares de conexões simultâneas com goroutines leves (~2KB por conexão).
-- **Sem Frameworks Pesados:** A partir do Go 1.22, o `http.ServeMux` suporta métodos (`GET`, `POST`) e parâmetros na rota (`/titles/{id}`) nativamente.
-- **pgx/v5:** Driver PostgreSQL mais rápido do ecossistema Go com pool de conexões robusto (`pgxpool`) e suporte a batching.
+Todas as rotas sob o prefixo `/api/v1/` exigem autenticação caso a variável `API_KEY` esteja configurada no servidor. A rota `/health` é pública para probes do Docker, Kubernetes e Portainer.
 
-### Estrutura de Diretórios
-```text
-korpdb/
-├── cmd/
-│   └── api/
-│       └── main.go              # Ponto de entrada, configuração e graceful shutdown
-├── internal/
-│   ├── database/
-│   │   └── db.go                # Pool de conexões pgx e migrações
-│   ├── handler/
-│   │   └── title_handler.go     # Rotas HTTP e respostas JSON
-│   ├── model/
-│   │   └── model.go             # Structs de domínio (Filmes, Séries, Ratings)
-│   └── repository/
-│       └── title_repo.go        # Queries SQL otimizadas
-├── migrations/
-│   └── 001_initial_schema.sql   # DDL completo do PostgreSQL + Dados de teste
-├── Dockerfile                   # Build multi-stage enxuto (< 20MB)
-├── docker-compose.yml           # Stack completa (Postgres 16 + API Go)
-├── go.mod                       # Módulo Go
-└── README.md
-```
+Envie a chave em qualquer uma das três formas:
 
----
-
-## 4. Modelagem do Banco de Dados (PostgreSQL)
-
-O schema implementa:
-1. `titles`: Tabela unificada para filmes e séries (`type: 'movie' | 'tv'`).
-2. `content_ratings`: Classificação indicativa normalizada por país (Brasil, EUA, etc.) e descritores de conteúdo.
-3. `genres` e `title_genres`: N:N de gêneros.
-4. `seasons` e `episodes`: Suporte completo a temporadas e episódios de séries.
-5. `people`, `title_cast` e `title_crew`: Elenco e equipe técnica.
-6. **Índices de Alta Performance:** Extensão `pg_trgm` para busca rápida por aproximação/trigramas em títulos.
-
----
-
-## 5. Endpoints da API
-
-| Método | Rota | Descrição |
-|---|---|---|
-| `GET` | `/health` | Health check da API (público) |
-| `GET` | `/api/v1/genres` | Lista todos os gêneros disponíveis |
-| `GET` | `/api/v1/titles` | Lista títulos com paginação e busca (`?page=1&limit=20&search=termo&type=movie`) |
-| `GET` | `/api/v1/movies` | Atalho para listagem de filmes |
-| `GET` | `/api/v1/tv` | Atalho para listagem de séries |
-| `GET` | `/api/v1/titles/{id}` | Busca título completo por UUID ou Slug (inclui gêneros e classificações) |
-| `GET` | `/api/v1/titles/{id}/ratings` | Classificações etárias por país do título |
-| `POST` | `/api/v1/titles` | Cadastra novo título com seus gêneros e classificações |
-| `POST` | `/api/v1/providers/tmdb/movie/{id}` | Importa filme do TMDb pelo ID com sinopse em PT e censura BR/US |
-| `POST` | `/api/v1/providers/tmdb/tv/{id}` | Importa série do TMDb pelo ID com censura e dados completos |
-| `POST` | `/api/v1/providers/tmdb/batch?type=movie&category=popular&pages=2` | **Dump em lote** de filmes ou séries populares/top_rated direto do TMDb |
-| `POST` | `/api/v1/providers/omdb/{imdb_id}` | Importa título direto pelo ID do IMDb via OMDb (ex: `tt0816692`) |
-| `POST` | `/api/v1/providers/imdb/{imdb_id}` | Alias de integração IMDb (via OMDb) |
-
-### Exemplo de Payload para Cadastro (`POST /api/v1/titles`):
-```json
-{
-  "slug": "oppenheimer-2023",
-  "type": "movie",
-  "original_title": "Oppenheimer",
-  "title": "Oppenheimer",
-  "tagline": "O mundo mudará para sempre.",
-  "overview": "A história do físico americano J. Robert Oppenheimer.",
-  "original_language": "en",
-  "release_date": "2023-07-20",
-  "runtime_minutes": 180,
-  "status": "Released",
-  "poster_path": "/c05417gE47v8yv1YFkU3Z2F8dDk.jpg",
-  "genre_ids": [3],
-  "ratings": [
-    {
-      "country_code": "BR",
-      "rating": "16",
-      "descriptors": "Violência, Conteúdo Sexual, Nudez"
-    },
-    {
-      "country_code": "US",
-      "rating": "R",
-      "descriptors": "Some sexuality, nudity and language"
-    }
-  ]
-}
-```
-
----
-
-## 6. Autenticação e Segurança (API Key)
-
-Todas as rotas sob `/api/v1/*` podem ser protegidas com a variável de ambiente `API_KEY`. Se `API_KEY` for configurada, as requisições devem enviar a chave em qualquer um dos seguintes formatos:
-
-1. **Header HTTP (Recomendado):**
+1. **Header HTTP (Padrão recomendado):**
    ```http
    X-API-Key: sua_chave_secreta
    ```
@@ -146,50 +31,391 @@ Todas as rotas sob `/api/v1/*` podem ser protegidas com a variável de ambiente 
    ```http
    Authorization: Bearer sua_chave_secreta
    ```
-3. **Query Parameter:**
+3. **Query Parameter (Útil para testes rápidos via navegador):**
    ```http
-   ?api_key=sua_chave_secreta
+   GET /api/v1/titles?api_key=sua_chave_secreta
    ```
 
-> A rota `/health` é pública para permitir health checks do Docker, Portainer ou orquestradores.
+Se a chave for omitida ou inválida quando `API_KEY` estiver ativa, a API responderá com status `401 Unauthorized`:
+```json
+{
+  "error": "API Key inválida ou ausente. Forneça via header 'X-API-Key', 'Authorization: Bearer <key>' ou query param 'api_key'."
+}
+```
 
 ---
 
-## 7. Deploy no Portainer (Stack)
+## 3. Especificação Completa dos Endpoints
 
-O arquivo `portainer-stack.yml` já está pronto para deploy direto:
+### 3.1. Health Check
+- **`GET /health`** (Público)
+  - **Retorno:** `200 OK`
+  - **Payload:** `{"status": "ok", "service": "korpdb"}`
 
-1. No **Portainer**, navegue até **Stacks > Add stack**.
-2. Selecione **Web editor** e cole o conteúdo de `portainer-stack.yml`.
-3. Configure as variáveis de ambiente ou utilize os defaults:
-   - `API_KEY`: chave para proteção das rotas.
-   - `TMDB_API_KEY`: chave da API do TMDb.
-   - `OMDB_API_KEY`: chave da API do OMDb.
+---
+
+### 3.2. Catálogo de Títulos
+
+#### `GET /api/v1/titles`
+Lista títulos cadastrados com paginação, filtros e busca textual.
+
+- **Query Parameters:**
+  - `page` *(inteiro, padrão `1`)*: Número da página.
+  - `limit` *(inteiro, padrão `20`, máx `100`)*: Itens por página.
+  - `type` *(string, opcional)*: Filtrar por tipo: `movie` ou `tv`.
+  - `genre_id` *(inteiro, opcional)*: Filtrar pelo ID de um gênero (consulte `/api/v1/genres`).
+  - `search` *(string, opcional)*: Busca textual no título e título original via índices trigram.
+  - `sort` *(string, opcional)*: Campo de ordenação: `popularity` (padrão), `vote_average` ou `release_date`.
+  - `order` *(string, opcional)*: Direção: `desc` (padrão) ou `asc`.
+
+- **Exemplo de Resposta (`200 OK`):**
+  ```json
+  {
+    "page": 1,
+    "total_pages": 4,
+    "total_results": 80,
+    "results": [
+      {
+        "id": "1e7b99c8-04fb-4b53-a1b7-95155df9911e",
+        "slug": "interstellar-2014",
+        "type": "movie",
+        "original_title": "Interstellar",
+        "title": "Interestelar",
+        "tagline": "O fim da Terra não será o fim da humanidade.",
+        "overview": "As reservas naturais da Terra estão chegando ao fim...",
+        "original_language": "en",
+        "release_date": "2014-11-05",
+        "runtime_minutes": 169,
+        "status": "Released",
+        "poster_path": "/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg",
+        "backdrop_path": "/rAiYTgg0kWnCH7qvNMakzP09Nu0.jpg",
+        "vote_average": 8.4,
+        "vote_count": 34800,
+        "popularity": 145.2,
+        "imdb_id": "tt0816692",
+        "created_at": "2026-03-30T10:00:00Z",
+        "updated_at": "2026-03-30T10:00:00Z"
+      }
+    ]
+  }
+  ```
+
+#### Atalhos:
+- **`GET /api/v1/movies`** — Equivalente a `GET /api/v1/titles?type=movie`.
+- **`GET /api/v1/tv`** — Equivalente a `GET /api/v1/titles?type=tv`.
+
+---
+
+#### `GET /api/v1/titles/{idOrSlug}`
+Busca os detalhes completos de um título pelo seu **UUID** ou **Slug**. Retorna também os arrays de gêneros e classificações indicativas por país.
+
+- **Exemplo de Resposta (`200 OK`):**
+  ```json
+  {
+    "id": "1e7b99c8-04fb-4b53-a1b7-95155df9911e",
+    "slug": "interstellar-2014",
+    "type": "movie",
+    "original_title": "Interstellar",
+    "title": "Interestelar",
+    "tagline": "O fim da Terra não será o fim da humanidade.",
+    "overview": "As reservas naturais da Terra estão chegando ao fim...",
+    "original_language": "en",
+    "release_date": "2014-11-05",
+    "runtime_minutes": 169,
+    "status": "Released",
+    "poster_path": "/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg",
+    "backdrop_path": "/rAiYTgg0kWnCH7qvNMakzP09Nu0.jpg",
+    "vote_average": 8.4,
+    "vote_count": 34800,
+    "popularity": 145.2,
+    "imdb_id": "tt0816692",
+    "genres": [
+      { "id": 1, "name": "Ação" },
+      { "id": 3, "name": "Ficção Científica" }
+    ],
+    "ratings": [
+      {
+        "country_code": "BR",
+        "rating": "10",
+        "descriptors": "Violência leve"
+      },
+      {
+        "country_code": "US",
+        "rating": "PG-13",
+        "descriptors": "Intense perilous action and brief strong language"
+      }
+    ]
+  }
+  ```
+
+---
+
+#### `GET /api/v1/genres`
+Retorna a lista de todos os gêneros cadastrados no banco para preenchimento de filtros e selects.
+
+- **Exemplo de Resposta (`200 OK`):**
+  ```json
+  [
+    { "id": 1, "name": "Ação" },
+    { "id": 2, "name": "Aventura" },
+    { "id": 3, "name": "Ficção Científica" },
+    { "id": 4, "name": "Drama" },
+    { "id": 5, "name": "Comédia" }
+  ]
+  ```
+
+---
+
+#### `POST /api/v1/titles`
+Cadastra ou atualiza manualmente um título no catálogo com seus gêneros e classificações.
+
+- **Body (JSON):**
+  ```json
+  {
+    "slug": "oppenheimer-2023",
+    "type": "movie",
+    "original_title": "Oppenheimer",
+    "title": "Oppenheimer",
+    "tagline": "O mundo mudará para sempre.",
+    "overview": "A história do físico americano J. Robert Oppenheimer.",
+    "original_language": "en",
+    "release_date": "2023-07-20",
+    "runtime_minutes": 180,
+    "status": "Released",
+    "poster_path": "/c05417gE47v8yv1YFkU3Z2F8dDk.jpg",
+    "backdrop_path": "/rLb2cw09XaxL23jeJRm7Rzg124i.jpg",
+    "vote_average": 8.1,
+    "vote_count": 9200,
+    "popularity": 98.4,
+    "imdb_id": "tt15398776",
+    "genre_ids": [4],
+    "ratings": [
+      {
+        "country_code": "BR",
+        "rating": "16",
+        "descriptors": "Conteúdo sexual, violência"
+      }
+    ]
+  }
+  ```
+- **Retorno (`201 Created`):**
+  ```json
+  {
+    "id": "f5e1cb24-cf56-4299-9061-0091d33454bf",
+    "message": "Título gravado com sucesso"
+  }
+  ```
+
+---
+
+### 3.3. Ingestão e Sincronização Externa
+
+#### `POST /api/v1/providers/tmdb/movie/{id}`
+Importa ou atualiza um filme do TMDb pelo seu ID numérico, buscando sinopse em português, pôster, backdrop e certificações etárias (BR e US).
+
+#### `POST /api/v1/providers/tmdb/tv/{id}`
+Importa ou atualiza uma série de TV do TMDb pelo seu ID numérico com detalhes completos.
+
+#### `POST /api/v1/providers/tmdb/batch`
+Executa dump em lote de títulos do TMDb.
+- **Query Parameters:**
+  - `type` *(opcional, padrão `movie`)*: `movie` ou `tv`.
+  - `category` *(opcional, padrão `popular`)*: `popular`, `top_rated`, `now_playing` (para filmes) ou `on_the_air` (para séries).
+  - `pages` *(inteiro, padrão `1`, máx `10`)*: Quantidade de páginas do TMDb a importar (cada página traz 20 títulos).
+- **Exemplo de Resposta (`200 OK`):**
+  ```json
+  {
+    "media_type": "movie",
+    "category": "popular",
+    "pages": 2,
+    "imported": 40,
+    "errors": 0,
+    "sample_ids": [157336, 693134, 1022789]
+  }
+  ```
+
+#### `POST /api/v1/providers/omdb/{imdb_id}` (ou `/imdb/{imdb_id}`)
+Importa ou enriquece um título informando o ID do IMDb (ex: `tt0816692`).
+
+---
+
+## 4. Guia de Integração para Aplicações Externas
+
+### 4.1. Exemplos com cURL
+
+#### Listar filmes mais populares:
+```bash
+curl -X GET "http://localhost:8080/api/v1/titles?type=movie&sort=popularity&limit=10" \
+     -H "X-API-Key: minha_chave_secreta"
+```
+
+#### Buscar por termo (ex: "Interestelar"):
+```bash
+curl -X GET "http://localhost:8080/api/v1/titles?search=Interestelar" \
+     -H "X-API-Key: minha_chave_secreta"
+```
+
+#### Buscar detalhes completos por ID ou Slug:
+```bash
+curl -X GET "http://localhost:8080/api/v1/titles/interstellar-2014" \
+     -H "X-API-Key: minha_chave_secreta"
+```
+
+#### Disparar dump de 3 páginas de filmes populares:
+```bash
+curl -X POST "http://localhost:8080/api/v1/providers/tmdb/batch?type=movie&pages=3" \
+     -H "X-API-Key: minha_chave_secreta"
+```
+
+---
+
+### 4.2. Integração com JavaScript / TypeScript / Node.js
+
+Exemplo de serviço cliente consumindo a API usando `fetch` nativo:
+
+```typescript
+const KORP_API_URL = process.env.KORP_API_URL || 'http://localhost:8080';
+const KORP_API_KEY = process.env.KORP_API_KEY || 'minha_chave_secreta';
+
+async function fetchKorp(endpoint: string, options: RequestInit = {}) {
+  const url = `${KORP_API_URL}${endpoint}`;
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-API-Key': KORP_API_KEY,
+      ...(options.headers || {}),
+    },
+  });
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(`Erro KorpDB (${response.status}): ${errorBody}`);
+  }
+
+  return response.json();
+}
+
+// 1. Listar títulos com paginação e busca
+async function searchTitles(query: string, page = 1) {
+  const params = new URLSearchParams({ search: query, page: String(page) });
+  return await fetchKorp(`/api/v1/titles?${params}`);
+}
+
+// 2. Obter detalhes com gêneros e classificação etária
+async function getTitleDetails(idOrSlug: string) {
+  return await fetchKorp(`/api/v1/titles/${encodeURIComponent(idOrSlug)}`);
+}
+
+// 3. Importar do TMDb pelo ID
+async function importMovieFromTMDb(tmdbId: number) {
+  return await fetchKorp(`/api/v1/providers/tmdb/movie/${tmdbId}`, {
+    method: 'POST',
+  });
+}
+```
+
+---
+
+### 4.3. Integração com Python
+
+Exemplo utilizando `requests`:
+
+```python
+import os
+import requests
+
+API_URL = os.getenv("KORP_API_URL", "http://localhost:8080")
+API_KEY = os.getenv("KORP_API_KEY", "minha_chave_secreta")
+
+headers = {
+    "X-API-Key": API_KEY,
+    "Content-Type": "application/json"
+}
+
+def search_movies(term: str, page: int = 1):
+    response = requests.get(
+        f"{API_URL}/api/v1/titles",
+        params={"search": term, "type": "movie", "page": page},
+        headers=headers,
+        timeout=10
+    )
+    response.raise_for_status()
+    return response.json()
+
+def get_title(id_or_slug: str):
+    response = requests.get(
+        f"{API_URL}/api/v1/titles/{id_or_slug}",
+        headers=headers,
+        timeout=10
+    )
+    response.raise_for_status()
+    return response.json()
+
+# Teste
+if __name__ == "__main__":
+    results = search_movies("Avatar")
+    print(f"Total encontrado: {results['total_results']}")
+    for item in results['results']:
+        print(f"- {item['title']} ({item['release_date']}) - Nota: {item['vote_average']}")
+```
+
+---
+
+## 5. Auto-Seed Automático
+
+O KorpDB possui um mecanismo inteligente de auto-seed para que a aplicação suba com dados prontos para consumo imediato:
+
+1. Ao iniciar, a API conecta ao banco de dados e aplica as migrations.
+2. O servidor HTTP é iniciado imediatamente na porta configurada (ficando disponível para healthchecks).
+3. Uma rotina em segundo plano verifica se a tabela `titles` possui registros:
+   - Se `COUNT(*) == 0` e `TMDB_API_KEY` estiver configurada, ela dispara a ingestão em lote das primeiras páginas de **filmes populares** e **séries populares**.
+   - Se o banco já contiver registros, o processo é ignorado para não sobrecarregar ou duplicar chamadas à API do TMDb.
+4. **Variáveis de Controle:**
+   - `AUTO_SEED`: `true` (padrão) ou `false` para desativar.
+   - `AUTO_SEED_PAGES`: Quantidade de páginas a importar no seed inicial (padrão: `2`, resultando em ~40 filmes e ~40 séries).
+
+---
+
+## 6. Variáveis de Ambiente
+
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `PORT` | `8080` | Porta onde o servidor HTTP escuta |
+| `DATABASE_URL` | `postgres://korp:korp123@localhost:5432/korpdb?sslmode=disable` | String de conexão com o PostgreSQL |
+| `MIGRATION_FILE` | `migrations/001_initial_schema.sql` | Arquivo SQL de migração executado no startup |
+| `API_KEY` | `""` | Chave de segurança para proteção das rotas `/api/v1/*`. Se vazia, rotas ficam abertas |
+| `TMDB_API_KEY` | `""` | Chave de API da The Movie Database (v3 auth) |
+| `OMDB_API_KEY` | `""` | Chave de API do OMDb (Open Movie Database) |
+| `AUTO_SEED` | `true` | Habilita auto-seed quando o banco estiver vazio |
+| `AUTO_SEED_PAGES` | `2` | Páginas de filmes e séries populares importadas no seed |
+
+---
+
+## 7. Deploy no Portainer (Docker Swarm / Compose)
+
+Utilize o arquivo `portainer-stack.yml` para criar a stack em poucos cliques:
+
+1. No **Portainer**, vá em **Stacks > Add stack**.
+2. Cole o conteúdo de `portainer-stack.yml`.
+3. Ajuste as variáveis de ambiente `API_KEY`, `TMDB_API_KEY` e `OMDB_API_KEY`.
 4. Clique em **Deploy the stack**.
 
-A imagem da API é baixada automaticamente do GitHub Container Registry:
-`ghcr.io/kabaweb/korpdb:latest`
+A imagem da API é baixada automaticamente do GHCR:
+```text
+ghcr.io/kabaweb/korpdb:latest
+```
 
 ---
 
-## 8. Como Executar
+## 8. Execução Local
 
-### Opção 1: Via Docker Compose (Ambiente Local)
-Certifique-se de que o Docker esteja ativo e execute na raiz do projeto:
 ```bash
+# Clone e suba com Docker Compose
 docker compose up -d --build
-```
-A API estará pronta em `http://localhost:8080` e o PostgreSQL em `localhost:5432`.
 
-### Opção 2: Localmente
-Com o PostgreSQL rodando localmente na porta 5432:
-```bash
-# Definir URL de conexão e chaves
-export DATABASE_URL="postgres://korp:korp123@localhost:5432/korpdb?sslmode=disable"
-export API_KEY="sua_chave_secreta"
-export TMDB_API_KEY="sua_chave_tmdb"
-export OMDB_API_KEY="sua_chave_omdb"
-
-# Executar a aplicação
-go run ./cmd/api
+# Verifique os logs
+docker compose logs -f api
 ```
+
+Acesse: `http://localhost:8080/health` e `http://localhost:8080/api/v1/titles`.
