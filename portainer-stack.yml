@@ -1,0 +1,47 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: korpdb-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: korp
+      POSTGRES_PASSWORD: korp_secure_password_change_me
+      POSTGRES_DB: korpdb
+    volumes:
+      - korpdb_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U korp -d korpdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - korpdb-net
+
+  api:
+    image: ghcr.io/kabaweb/korpdb:latest
+    container_name: korpdb-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+      DATABASE_URL: "postgres://korp:korp_secure_password_change_me@postgres:5432/korpdb?sslmode=disable"
+      MIGRATION_FILE: "migrations/001_initial_schema.sql"
+      API_KEY: "${API_KEY:-minha_chave_secreta_123}"
+      TMDB_API_KEY: "${TMDB_API_KEY:-422bed416174bf06efb272245ced4c7b}"
+      OMDB_API_KEY: "${OMDB_API_KEY:-372060e4}"
+    networks:
+      - korpdb-net
+
+volumes:
+  korpdb_pgdata:
+    driver: local
+
+networks:
+  korpdb-net:
+    driver: bridge
