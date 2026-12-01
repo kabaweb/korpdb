@@ -98,12 +98,13 @@ func (h *TitleHandler) ListTitles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	params := model.FilterParams{
-		Page:     page,
-		Limit:    limit,
-		Type:     q.Get("type"),
-		Search:   search,
-		Country:  q.Get("country"),
-		Provider: provider,
+		Page:       page,
+		Limit:      limit,
+		Type:       q.Get("type"),
+		Search:     search,
+		Country:    q.Get("country"),
+		Provider:   provider,
+		WithPoster: q.Get("with_poster") == "true" || q.Get("has_poster") == "true",
 	}
 
 	res, err := h.repo.List(r.Context(), params)
@@ -126,11 +127,12 @@ func (h *TitleHandler) ListMovies(w http.ResponseWriter, r *http.Request) {
 	}
 
 	params := model.FilterParams{
-		Page:     page,
-		Limit:    limit,
-		Type:     string(model.MediaTypeMovie),
-		Search:   q.Get("search"),
-		Provider: provider,
+		Page:       page,
+		Limit:      limit,
+		Type:       string(model.MediaTypeMovie),
+		Search:     q.Get("search"),
+		Provider:   provider,
+		WithPoster: q.Get("with_poster") == "true" || q.Get("has_poster") == "true",
 	}
 
 	res, err := h.repo.List(r.Context(), params)
@@ -152,11 +154,12 @@ func (h *TitleHandler) ListTV(w http.ResponseWriter, r *http.Request) {
 	}
 
 	params := model.FilterParams{
-		Page:     page,
-		Limit:    limit,
-		Type:     string(model.MediaTypeTV),
-		Search:   q.Get("search"),
-		Provider: provider,
+		Page:       page,
+		Limit:      limit,
+		Type:       string(model.MediaTypeTV),
+		Search:     q.Get("search"),
+		Provider:   provider,
+		WithPoster: q.Get("with_poster") == "true" || q.Get("has_poster") == "true",
 	}
 
 	res, err := h.repo.List(r.Context(), params)

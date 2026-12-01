@@ -87,12 +87,13 @@ type Provider struct {
 
 // FilterParams parâmetros de consulta e paginação
 type FilterParams struct {
-	Page     int
-	Limit    int
-	Type     string
-	Search   string
-	Country  string
-	Provider string
+	Page       int
+	Limit      int
+	Type       string
+	Search     string
+	Country    string
+	Provider   string
+	WithPoster bool
 }
 
 // PaginatedResult resposta paginada padrão TMDb

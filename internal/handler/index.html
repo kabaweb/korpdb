@@ -526,13 +526,21 @@
       const year = (item.release_date || item.first_air_date || '').substring(0, 4) || '—';
       const rating = item.vote_average ? Number(item.vote_average).toFixed(1) : '—';
       const type = item.type || (item.first_air_date ? 'Série' : 'Filme');
+      const fallbackPoster = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(`
+        <svg xmlns="http://www.w3.org/2000/svg" width="342" height="513" viewBox="0 0 342 513">
+          <rect width="342" height="513" fill="#0f172a"/>
+          <circle cx="171" cy="210" r="46" fill="#1e293b"/>
+          <polygon points="160,192 192,210 160,228" fill="#64748b"/>
+          <text x="171" y="285" font-family="system-ui, -apple-system, sans-serif" font-size="14" fill="#94a3b8" text-anchor="middle" font-weight="600">SEM POSTER</text>
+          <text x="171" y="308" font-family="system-ui, -apple-system, sans-serif" font-size="11" fill="#475569" text-anchor="middle">KorpDB</text>
+        </svg>
+      `);
+
       let poster = item.poster_path;
       if (poster && !poster.startsWith('http')) {
         poster = 'https://image.tmdb.org/t/p/w342' + poster;
       }
-      if (!poster) {
-        poster = 'https://via.placeholder.com/342x513/1e293b/64748b?text=Sem+Poster';
-      }
+      const posterSrc = poster || fallbackPoster;
 
       const col = document.createElement('div');
       col.className = 'col';
@@ -544,7 +552,7 @@
 
       col.innerHTML = `
         <div class="card h-100 shadow-sm border-0 position-relative">
-          <img src="${poster}" class="poster-img" alt="${title}" loading="lazy">
+          <img src="${posterSrc}" class="poster-img" alt="${title}" loading="lazy" onerror="this.onerror=null;this.src='${fallbackPoster}';">
           <div class="card-body p-2 d-flex flex-column justify-content-between">
             <div>
               <div class="d-flex justify-content-between align-items-center mb-1">

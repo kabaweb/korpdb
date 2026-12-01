@@ -208,6 +208,10 @@ func (r *TitleRepository) List(ctx context.Context, params model.FilterParams) (
 		argIdx++
 	}
 
+	if params.WithPoster {
+		whereClauses = append(whereClauses, "(poster_path IS NOT NULL AND poster_path != '')")
+	}
+
 	whereSQL := strings.Join(whereClauses, " AND ")
 
 	// Total count
@@ -217,7 +221,7 @@ func (r *TitleRepository) List(ctx context.Context, params model.FilterParams) (
 		return nil, err
 	}
 
-	// Consulta paginada
+	// Consulta paginada (prioriza títulos com poster no topo)
 	query := fmt.Sprintf(`
 		SELECT id, slug, tmdb_id, type, original_title, title, tagline, overview,
 		       original_language, TO_CHAR(release_date, 'YYYY-MM-DD'),
@@ -226,7 +230,7 @@ func (r *TitleRepository) List(ctx context.Context, params model.FilterParams) (
 		       created_at, updated_at
 		FROM titles
 		WHERE %s
-		ORDER BY popularity DESC, release_date DESC NULLS LAST
+		ORDER BY (CASE WHEN poster_path IS NOT NULL AND poster_path != '' THEN 1 ELSE 0 END) DESC, popularity DESC, release_date DESC NULLS LAST
 		LIMIT $%d OFFSET $%d;
 	`, whereSQL, argIdx, argIdx+1)
 
