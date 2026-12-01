@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -12,6 +13,13 @@ import (
 
 // NewPool cria o pool de conexões com PostgreSQL
 func NewPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
+	// Normaliza se faltar o prefixo postgres:// ou postgresql://
+	if strings.HasPrefix(databaseURL, "postgres:") && !strings.HasPrefix(databaseURL, "postgres://") {
+		databaseURL = "postgres://" + strings.TrimPrefix(databaseURL, "postgres:")
+	} else if strings.HasPrefix(databaseURL, "postgresql:") && !strings.HasPrefix(databaseURL, "postgresql://") {
+		databaseURL = "postgresql://" + strings.TrimPrefix(databaseURL, "postgresql:")
+	}
+
 	config, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("erro ao analisar databaseURL: %w", err)

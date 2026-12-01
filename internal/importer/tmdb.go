@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -295,9 +296,16 @@ func (imp *TMDbImporter) ImportBatch(ctx context.Context, mediaType, category st
 		category = "popular"
 	}
 
-	successCount := 0
-	errorCount := 0
-	var importedIDs []int
+	var (
+		mu           sync.Mutex
+		wg           sync.WaitGroup
+		successCount int
+		errorCount   int
+		importedIDs  []int
+	)
+
+	// Semáforo para limitar a 5 requisições simultâneas ao TMDb
+	sem := make(chan struct{}, 5)
 
 	for p := 1; p <= pages; p++ {
 		url := fmt.Sprintf("https://api.themoviedb.org/3/%s/%s?api_key=%s&language=pt-BR&page=%d", mediaType, category, imp.tmdbApiKey, p)
@@ -308,7 +316,9 @@ func (imp *TMDbImporter) ImportBatch(ctx context.Context, mediaType, category st
 
 		resp, err := imp.client.Do(req)
 		if err != nil {
+			mu.Lock()
 			errorCount++
+			mu.Unlock()
 			continue
 		}
 
@@ -317,21 +327,31 @@ func (imp *TMDbImporter) ImportBatch(ctx context.Context, mediaType, category st
 		resp.Body.Close()
 
 		for _, item := range pageData.Results {
-			var err error
-			if mediaType == "tv" {
-				_, err = imp.ImportTV(ctx, item.ID)
-			} else {
-				_, err = imp.ImportMovie(ctx, item.ID)
-			}
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(itemID int) {
+				defer wg.Done()
+				defer func() { <-sem }()
 
-			if err != nil {
-				errorCount++
-			} else {
-				successCount++
-				importedIDs = append(importedIDs, item.ID)
-			}
+				var err error
+				if mediaType == "tv" {
+					_, err = imp.ImportTV(ctx, itemID)
+				} else {
+					_, err = imp.ImportMovie(ctx, itemID)
+				}
+
+				mu.Lock()
+				if err != nil {
+					errorCount++
+				} else {
+					successCount++
+					importedIDs = append(importedIDs, itemID)
+				}
+				mu.Unlock()
+			}(item.ID)
 		}
 	}
+	wg.Wait()
 
 	return map[string]any{
 		"media_type": mediaType,

@@ -69,9 +69,9 @@ func main() {
 	server := &http.Server{
 		Addr:         ":" + port,
 		Handler:      loggedMux,
-		ReadTimeout:  5 * time.Second,
-		WriteTimeout: 10 * time.Second,
-		IdleTimeout:  60 * time.Second,
+		ReadTimeout:  15 * time.Second,
+		WriteTimeout: 5 * time.Minute,
+		IdleTimeout:  120 * time.Second,
 	}
 
 	// Graceful shutdown
@@ -85,7 +85,7 @@ func main() {
 		}
 	}()
 
-	// Auto-seed em background caso o banco esteja vazio
+	// Auto-seed em background caso o banco esteja vazio ou apenas com os mock iniciais (<= 2)
 	if autoSeed && tmdbApiKey != "" {
 		go func() {
 			time.Sleep(2 * time.Second)
@@ -97,8 +97,8 @@ func main() {
 				log.Printf("[WARN] Falha ao verificar contagem de títulos para auto-seed: %v", err)
 				return
 			}
-			if count == 0 {
-				log.Printf("[INFO] Banco vazio detectado. Disparando auto-seed inicial (%d páginas de populares)...", seedPages)
+			if count <= 2 {
+				log.Printf("[INFO] Disparando auto-seed inicial (%d páginas de populares)...", seedPages)
 				// Importa filmes populares
 				if resM, err := tmdbImporter.ImportBatch(seedCtx, "movie", "popular", seedPages); err != nil {
 					log.Printf("[WARN] Auto-seed filmes falhou: %v", err)
