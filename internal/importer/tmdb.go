@@ -1,6 +1,8 @@
 package importer
 
 import (
+	"bufio"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -594,11 +596,14 @@ func (imp *TMDbImporter) ImportDiscover(ctx context.Context, mediaType string, o
 	q.Set("sort_by", "popularity.desc")
 
 	// Provedor de streaming (Netflix, Max/HBO, Disney+, Paramount+, Prime, etc.)
+	var targetProvID int
 	if provStr, ok := options["provider"]; ok && provStr != "" {
 		provKey := strings.ToLower(strings.TrimSpace(provStr))
 		if id, found := ProviderToID[provKey]; found {
+			targetProvID = id
 			q.Set("with_watch_providers", strconv.Itoa(id))
 		} else if num, err := strconv.Atoi(provKey); err == nil {
+			targetProvID = num
 			q.Set("with_watch_providers", strconv.Itoa(num))
 		}
 	}
@@ -676,6 +681,9 @@ func (imp *TMDbImporter) ImportDiscover(ctx context.Context, mediaType string, o
 				} else {
 					successCount++
 					importedIDs = append(importedIDs, itemID)
+					if targetProvID > 0 {
+						_ = imp.repo.LinkProviderByTmdbID(ctx, itemID, mediaType, targetProvID, "BR")
+					}
 				}
 				mu.Unlock()
 			}(item.ID)
@@ -704,4 +712,195 @@ func slugify(s string) string {
 		return fmt.Sprintf("title-%d", time.Now().Unix())
 	}
 	return url.PathEscape(s)
+}
+
+func slugifyDump(title string, tmdbID int, mediaType model.MediaType) string {
+	s := strings.ToLower(title)
+	s = strings.ReplaceAll(s, " ", "-")
+	s = nonAlphaRegex.ReplaceAllString(s, "")
+	s = strings.Trim(s, "-")
+	if s == "" {
+		return fmt.Sprintf("%s-%d", mediaType, tmdbID)
+	}
+	res := fmt.Sprintf("%s-%d", s, tmdbID)
+	if len(res) > 250 {
+		res = res[:250]
+	}
+	return res
+}
+
+type dumpLine struct {
+	Adult         bool    `json:"adult"`
+	ID            int     `json:"id"`
+	OriginalTitle string  `json:"original_title"`
+	OriginalName  string  `json:"original_name"`
+	Popularity    float64 `json:"popularity"`
+	Video         bool    `json:"video"`
+}
+
+// ImportDailyDump consome os arquivos diários exportados pelo TMDb (movie_ids e tv_series_ids)
+func (imp *TMDbImporter) ImportDailyDump(ctx context.Context, mediaType, dateStr string, minPopularity float64, includeAdult bool) (*model.DumpResult, error) {
+	start := time.Now()
+
+	if mediaType == "all" || mediaType == "both" {
+		resMovie, err := imp.importSingleDump(ctx, "movie", dateStr, minPopularity, includeAdult)
+		if err != nil {
+			return nil, fmt.Errorf("falha no dump de filmes: %w", err)
+		}
+		resTV, err := imp.importSingleDump(ctx, "tv", dateStr, minPopularity, includeAdult)
+		if err != nil {
+			return nil, fmt.Errorf("falha no dump de series: %w", err)
+		}
+		return &model.DumpResult{
+			Status:        "success",
+			MediaType:     "both",
+			Date:          resMovie.Date,
+			ProcessedRows: resMovie.ProcessedRows + resTV.ProcessedRows,
+			ImportedRows:  resMovie.ImportedRows + resTV.ImportedRows,
+			Duration:      time.Since(start).Round(time.Millisecond).String(),
+			Details: map[string]any{
+				"movies": resMovie,
+				"tv":     resTV,
+			},
+		}, nil
+	}
+
+	return imp.importSingleDump(ctx, mediaType, dateStr, minPopularity, includeAdult)
+}
+
+func (imp *TMDbImporter) importSingleDump(ctx context.Context, mediaType, dateStr string, minPopularity float64, includeAdult bool) (*model.DumpResult, error) {
+	start := time.Now()
+	mType := model.MediaTypeMovie
+	urlPrefix := "movie_ids"
+	if mediaType == "tv" {
+		mType = model.MediaTypeTV
+		urlPrefix = "tv_series_ids"
+	}
+
+	actualDate := dateStr
+	if actualDate == "" {
+		today := time.Now().UTC().Format("01_02_2006")
+		testURL := fmt.Sprintf("https://files.tmdb.org/p/exports/%s_%s.json.gz", urlPrefix, today)
+		req, _ := http.NewRequestWithContext(ctx, "HEAD", testURL, nil)
+		req.Header.Set("User-Agent", "KorpDB/1.0")
+		resp, err := http.DefaultClient.Do(req)
+		if err == nil && resp.StatusCode == http.StatusOK {
+			actualDate = today
+			resp.Body.Close()
+		} else {
+			if resp != nil {
+				resp.Body.Close()
+			}
+			actualDate = time.Now().UTC().AddDate(0, 0, -1).Format("01_02_2006")
+		}
+	}
+
+	dumpURL := fmt.Sprintf("https://files.tmdb.org/p/exports/%s_%s.json.gz", urlPrefix, actualDate)
+
+	req, err := http.NewRequestWithContext(ctx, "GET", dumpURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("erro ao criar requisicao: %w", err)
+	}
+	req.Header.Set("User-Agent", "KorpDB/1.0")
+
+	dumpClient := &http.Client{Timeout: 5 * time.Minute}
+	resp, err := dumpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("erro ao conectar ao TMDb exports (%s): %w", dumpURL, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("TMDb exports retornou status %d para %s", resp.StatusCode, dumpURL)
+	}
+
+	gzReader, err := gzip.NewReader(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("falha ao descompactar stream gzip: %w", err)
+	}
+	defer gzReader.Close()
+
+	scanner := bufio.NewScanner(gzReader)
+	buf := make([]byte, 64*1024)
+	scanner.Buffer(buf, 1024*1024)
+
+	batch := make([]model.DumpTitle, 0, 1000)
+	processed := 0
+	imported := 0
+
+	for scanner.Scan() {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		default:
+		}
+
+		processed++
+		line := scanner.Bytes()
+		if len(line) == 0 {
+			continue
+		}
+
+		var row dumpLine
+		if err := json.Unmarshal(line, &row); err != nil {
+			continue
+		}
+
+		if !includeAdult && row.Adult {
+			continue
+		}
+
+		if row.Popularity < minPopularity {
+			continue
+		}
+
+		titleName := row.OriginalTitle
+		if titleName == "" {
+			titleName = row.OriginalName
+		}
+		if titleName == "" {
+			titleName = fmt.Sprintf("%s %d", mediaType, row.ID)
+		}
+
+		slug := slugifyDump(titleName, row.ID, mType)
+
+		batch = append(batch, model.DumpTitle{
+			Slug:          slug,
+			TmdbID:        row.ID,
+			Type:          mType,
+			OriginalTitle: titleName,
+			Title:         titleName,
+			Popularity:    row.Popularity,
+		})
+
+		if len(batch) >= 1000 {
+			count, err := imp.repo.BatchUpsertDumpTitles(ctx, batch)
+			if err != nil {
+				return nil, fmt.Errorf("erro ao salvar lote de dump: %w", err)
+			}
+			imported += count
+			batch = batch[:0]
+		}
+	}
+
+	if len(batch) > 0 {
+		count, err := imp.repo.BatchUpsertDumpTitles(ctx, batch)
+		if err != nil {
+			return nil, fmt.Errorf("erro ao salvar lote final de dump: %w", err)
+		}
+		imported += count
+	}
+
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("erro na leitura do stream do dump: %w", err)
+	}
+
+	return &model.DumpResult{
+		Status:        "success",
+		MediaType:     string(mType),
+		Date:          actualDate,
+		ProcessedRows: processed,
+		ImportedRows:  imported,
+		Duration:      time.Since(start).Round(time.Millisecond).String(),
+	}, nil
 }

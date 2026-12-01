@@ -25,6 +25,11 @@ func main() {
 	omdbApiKey := getEnv("OMDB_API_KEY", "")
 	serverApiKey := getEnv("API_KEY", "")
 	autoSeed := getEnv("AUTO_SEED", "true") == "true"
+	autoDumpSeed := getEnv("AUTO_DUMP_SEED", "false") == "true"
+	dumpMinPop := 1.0
+	if p, err := strconv.ParseFloat(getEnv("DUMP_MIN_POPULARITY", "1.0"), 64); err == nil && p >= 0 {
+		dumpMinPop = p
+	}
 	seedPages := 2
 	if p, err := strconv.Atoi(getEnv("AUTO_SEED_PAGES", "2")); err == nil && p > 0 {
 		seedPages = p
@@ -92,10 +97,10 @@ func main() {
 	}()
 
 	// Auto-seed em background caso o banco esteja vazio ou apenas com os mock iniciais (<= 2)
-	if autoSeed && tmdbApiKey != "" {
+	if autoSeed || autoDumpSeed {
 		go func() {
 			time.Sleep(2 * time.Second)
-			seedCtx, seedCancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			seedCtx, seedCancel := context.WithTimeout(context.Background(), 20*time.Minute)
 			defer seedCancel()
 
 			count, err := titleRepo.Count(seedCtx)
@@ -104,20 +109,32 @@ func main() {
 				return
 			}
 			if count <= 2 {
-				log.Printf("[INFO] Disparando auto-seed inicial (%d páginas de populares)...", seedPages)
-				// Importa filmes populares
-				if resM, err := tmdbImporter.ImportBatch(seedCtx, "movie", "popular", seedPages); err != nil {
-					log.Printf("[WARN] Auto-seed filmes falhou: %v", err)
-				} else {
-					log.Printf("[INFO] Auto-seed filmes concluído: %v títulos importados", resM["imported"])
+				if autoDumpSeed {
+					log.Printf("[INFO] Disparando auto-seed via Dumps Diários Oficiais TMDb (min_pop=%.1f)...", dumpMinPop)
+					if dumpRes, err := tmdbImporter.ImportDailyDump(seedCtx, "both", "", dumpMinPop, false); err != nil {
+						log.Printf("[WARN] Auto-seed via dump diário falhou: %v", err)
+					} else {
+						log.Printf("[INFO] Auto-seed dump concluído: %d linhas processadas, %d títulos inseridos (%s)",
+							dumpRes.ProcessedRows, dumpRes.ImportedRows, dumpRes.Duration)
+					}
 				}
-				// Importa séries populares
-				if resT, err := tmdbImporter.ImportBatch(seedCtx, "tv", "popular", seedPages); err != nil {
-					log.Printf("[WARN] Auto-seed séries falhou: %v", err)
-				} else {
-					log.Printf("[INFO] Auto-seed séries concluído: %v títulos importados", resT["imported"])
+
+				if autoSeed && tmdbApiKey != "" {
+					log.Printf("[INFO] Disparando auto-seed de catálogo popular (%d páginas)...", seedPages)
+					// Importa filmes populares
+					if resM, err := tmdbImporter.ImportBatch(seedCtx, "movie", "popular", seedPages); err != nil {
+						log.Printf("[WARN] Auto-seed filmes falhou: %v", err)
+					} else {
+						log.Printf("[INFO] Auto-seed filmes concluído: %v títulos importados", resM["imported"])
+					}
+					// Importa séries populares
+					if resT, err := tmdbImporter.ImportBatch(seedCtx, "tv", "popular", seedPages); err != nil {
+						log.Printf("[WARN] Auto-seed séries falhou: %v", err)
+					} else {
+						log.Printf("[INFO] Auto-seed séries concluído: %v títulos importados", resT["imported"])
+					}
 				}
-				log.Println("[INFO] Auto-seed concluído com sucesso!")
+				log.Println("[INFO] Rotina de auto-seed finalizada.")
 			} else {
 				log.Printf("[INFO] Banco de dados já possui %d títulos cadastrados. Auto-seed ignorado.", count)
 			}
@@ -125,22 +142,33 @@ func main() {
 	}
 
 	// Sincronização periódica em background de lançamentos e novidades do TMDb
-	if syncHours > 0 && tmdbApiKey != "" {
+	syncDailyDump := getEnv("SYNC_DAILY_DUMP", "false") == "true"
+	if syncHours > 0 && (tmdbApiKey != "" || syncDailyDump) {
 		ticker := time.NewTicker(time.Duration(syncHours) * time.Hour)
 		defer ticker.Stop()
-		log.Printf("[INFO] Agendador de novidades ativo: sincronizando a cada %d hora(s).", syncHours)
+		log.Printf("[INFO] Agendador de sincronização ativo: intervalo de %d hora(s).", syncHours)
 
 		go func() {
 			for range ticker.C {
-				log.Println("[INFO] Disparando sincronização periódica de novidades TMDb...")
-				syncCtx, syncCancel := context.WithTimeout(context.Background(), 10*time.Minute)
-				res, err := tmdbImporter.SyncNewTitles(syncCtx, 1)
-				syncCancel()
-				if err != nil {
-					log.Printf("[WARN] Falha na sincronização periódica: %v", err)
-				} else {
-					log.Printf("[INFO] Sincronização periódica concluída: %v novos/atualizados", res["total_imported"])
+				syncCtx, syncCancel := context.WithTimeout(context.Background(), 20*time.Minute)
+				if tmdbApiKey != "" {
+					log.Println("[INFO] Disparando sincronização periódica de novidades TMDb...")
+					if res, err := tmdbImporter.SyncNewTitles(syncCtx, 1); err != nil {
+						log.Printf("[WARN] Falha na sincronização periódica de novidades: %v", err)
+					} else {
+						log.Printf("[INFO] Sincronização periódica de novidades concluída: %v novos/atualizados", res["total_imported"])
+					}
 				}
+
+				if syncDailyDump {
+					log.Println("[INFO] Disparando sincronização periódica de Dump Diário TMDb...")
+					if dumpRes, err := tmdbImporter.ImportDailyDump(syncCtx, "both", "", dumpMinPop, false); err != nil {
+						log.Printf("[WARN] Falha na sincronização periódica de dump: %v", err)
+					} else {
+						log.Printf("[INFO] Sincronização de dump diário concluída: %d inseridos (%s)", dumpRes.ImportedRows, dumpRes.Duration)
+					}
+				}
+				syncCancel()
 			}
 		}()
 	}

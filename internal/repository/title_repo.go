@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"korpdb/internal/model"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -150,6 +151,24 @@ func (r *TitleRepository) loadRelations(ctx context.Context, t *model.Title) {
 			}
 		}
 	}
+
+	// Carrega provedores de streaming (watch providers)
+	providersQuery := `
+		SELECT p.id, p.slug, p.name, COALESCE(p.logo_path, '')
+		FROM providers p
+		JOIN title_providers tp ON tp.provider_id = p.id
+		WHERE tp.title_id = $1
+		ORDER BY p.id ASC;
+	`
+	if pRows, err := r.db.Query(ctx, providersQuery, t.ID); err == nil {
+		defer pRows.Close()
+		for pRows.Next() {
+			var p model.Provider
+			if err := pRows.Scan(&p.ID, &p.Slug, &p.Name, &p.LogoPath); err == nil {
+				t.Providers = append(t.Providers, p)
+			}
+		}
+	}
 }
 
 // List retorna lista paginada e filtrada
@@ -175,6 +194,17 @@ func (r *TitleRepository) List(ctx context.Context, params model.FilterParams) (
 	if params.Search != "" {
 		whereClauses = append(whereClauses, fmt.Sprintf("(title ILIKE $%d OR original_title ILIKE $%d)", argIdx, argIdx))
 		args = append(args, "%"+params.Search+"%")
+		argIdx++
+	}
+
+	if params.Provider != "" {
+		if pid, err := strconv.Atoi(params.Provider); err == nil {
+			whereClauses = append(whereClauses, fmt.Sprintf("id IN (SELECT title_id FROM title_providers WHERE provider_id = $%d)", argIdx))
+			args = append(args, pid)
+		} else {
+			whereClauses = append(whereClauses, fmt.Sprintf("id IN (SELECT tp.title_id FROM title_providers tp JOIN providers p ON tp.provider_id = p.id WHERE p.slug = $%d OR p.name ILIKE $%d)", argIdx, argIdx))
+			args = append(args, strings.ToLower(params.Provider))
+		}
 		argIdx++
 	}
 
@@ -226,6 +256,34 @@ func (r *TitleRepository) List(ctx context.Context, params model.FilterParams) (
 	totalPages := (total + params.Limit - 1) / params.Limit
 	if totalPages == 0 {
 		totalPages = 1
+	}
+
+	if len(results) > 0 {
+		ids := make([]string, len(results))
+		for i, res := range results {
+			ids[i] = res.ID
+		}
+		pQuery := `
+			SELECT tp.title_id, p.id, p.slug, p.name, COALESCE(p.logo_path, '')
+			FROM providers p
+			JOIN title_providers tp ON tp.provider_id = p.id
+			WHERE tp.title_id = ANY($1)
+			ORDER BY p.id ASC;
+		`
+		if pRows, err := r.db.Query(ctx, pQuery, ids); err == nil {
+			defer pRows.Close()
+			provMap := make(map[string][]model.Provider)
+			for pRows.Next() {
+				var tid string
+				var p model.Provider
+				if err := pRows.Scan(&tid, &p.ID, &p.Slug, &p.Name, &p.LogoPath); err == nil {
+					provMap[tid] = append(provMap[tid], p)
+				}
+			}
+			for i := range results {
+				results[i].Providers = provMap[results[i].ID]
+			}
+		}
 	}
 
 	return &model.PaginatedResult{
@@ -339,6 +397,44 @@ func (r *TitleRepository) UpdateRawDataByTmdbID(ctx context.Context, tmdbID int,
 	return err
 }
 
+// BatchUpsertDumpTitles insere ou atualiza um lote de títulos oriundos dos dumps diários do TMDb
+func (r *TitleRepository) BatchUpsertDumpTitles(ctx context.Context, titles []model.DumpTitle) (int, error) {
+	if len(titles) == 0 {
+		return 0, nil
+	}
+
+	b := &pgx.Batch{}
+	query := `
+		INSERT INTO titles (
+			slug, tmdb_id, type, original_title, title, original_language, status, popularity
+		) VALUES (
+			$1, $2, $3, $4, $5, 'en', 'Released', $6
+		)
+		ON CONFLICT (slug) DO UPDATE SET
+			tmdb_id = COALESCE(titles.tmdb_id, EXCLUDED.tmdb_id),
+			popularity = EXCLUDED.popularity,
+			updated_at = NOW();
+	`
+
+	for _, t := range titles {
+		b.Queue(query, t.Slug, t.TmdbID, string(t.Type), t.OriginalTitle, t.Title, t.Popularity)
+	}
+
+	br := r.db.SendBatch(ctx, b)
+	defer br.Close()
+
+	count := 0
+	for i := 0; i < len(titles); i++ {
+		_, err := br.Exec()
+		if err != nil {
+			return count, fmt.Errorf("erro no batch dump posicao %d: %w", i, err)
+		}
+		count++
+	}
+
+	return count, nil
+}
+
 // SearchTitles busca títulos por texto com pontuação por similaridade/trigram e filtro opcional por ano e tipo
 func (r *TitleRepository) SearchTitles(ctx context.Context, queryStr string, mediaType string, year int, limit int) ([]model.Title, error) {
 	if limit <= 0 || limit > 50 {
@@ -428,4 +524,82 @@ func (r *TitleRepository) Count(ctx context.Context) (int, error) {
 	var count int
 	err := r.db.QueryRow(ctx, "SELECT COUNT(*) FROM titles;").Scan(&count)
 	return count, err
+}
+
+// GetStats retorna agregações e contagens de filmes, séries, animações, animes e doramas
+func (r *TitleRepository) GetStats(ctx context.Context) (model.CatalogStats, error) {
+	var s model.CatalogStats
+	query := `
+		WITH anim_titles AS (
+			SELECT DISTINCT tg.title_id
+			FROM title_genres tg
+			JOIN genres g ON g.id = tg.genre_id
+			WHERE g.id = 16 OR g.name ILIKE '%anim%'
+		)
+		SELECT
+			COUNT(*),
+			COUNT(*) FILTER (WHERE t.type = 'movie'),
+			COUNT(*) FILTER (WHERE t.type = 'tv'),
+			COUNT(*) FILTER (WHERE a.title_id IS NOT NULL),
+			COUNT(*) FILTER (WHERE a.title_id IS NOT NULL AND t.original_language = 'ja'),
+			COUNT(*) FILTER (WHERE t.type = 'tv' AND t.original_language = 'ko')
+		FROM titles t
+		LEFT JOIN anim_titles a ON a.title_id = t.id;
+	`
+	err := r.db.QueryRow(ctx, query).Scan(
+		&s.Total,
+		&s.Movies,
+		&s.TVShows,
+		&s.Animation,
+		&s.Anime,
+		&s.Dorama,
+	)
+	return s, err
+}
+
+// LinkProviderByTmdbID vincula um título a um provedor usando tmdb_id e mediaType
+func (r *TitleRepository) LinkProviderByTmdbID(ctx context.Context, tmdbID int, mediaType string, providerID int, countryCode string) error {
+	if countryCode == "" {
+		countryCode = "BR"
+	}
+	query := `
+		INSERT INTO title_providers (title_id, provider_id, country_code)
+		SELECT id, $1, $2 FROM titles WHERE tmdb_id = $3 AND type = $4
+		ON CONFLICT DO NOTHING;
+	`
+	_, err := r.db.Exec(ctx, query, providerID, countryCode, tmdbID, mediaType)
+	return err
+}
+
+// LinkProvider vincula um título a um provedor usando UUID
+func (r *TitleRepository) LinkProvider(ctx context.Context, titleID string, providerID int, countryCode string) error {
+	if countryCode == "" {
+		countryCode = "BR"
+	}
+	query := `
+		INSERT INTO title_providers (title_id, provider_id, country_code)
+		VALUES ($1, $2, $3)
+		ON CONFLICT DO NOTHING;
+	`
+	_, err := r.db.Exec(ctx, query, titleID, providerID, countryCode)
+	return err
+}
+
+// ListProviders lista todas as plataformas de streaming cadastradas
+func (r *TitleRepository) ListProviders(ctx context.Context) ([]model.Provider, error) {
+	query := `SELECT id, slug, name, COALESCE(logo_path, '') FROM providers ORDER BY id ASC;`
+	rows, err := r.db.Query(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var provs []model.Provider
+	for rows.Next() {
+		var p model.Provider
+		if err := rows.Scan(&p.ID, &p.Slug, &p.Name, &p.LogoPath); err == nil {
+			provs = append(provs, p)
+		}
+	}
+	return provs, nil
 }

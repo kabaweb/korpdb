@@ -16,6 +16,8 @@
     .nav-pills .nav-link { color: #94a3b8; }
     .nav-pills .nav-link.active { background-color: #3b82f6; color: #fff; }
     .streaming-btn.active { border-color: #38bdf8; box-shadow: 0 0 10px rgba(56, 189, 248, 0.4); }
+    .stat-card { cursor: pointer; transition: transform 0.15s ease, border-color 0.15s ease; }
+    .stat-card:hover { transform: translateY(-2px); border-color: rgba(56, 189, 248, 0.4) !important; }
     pre { background-color: #090d16; color: #38bdf8; padding: 1rem; border-radius: 0.5rem; max-height: 500px; overflow-y: auto; font-size: 0.82rem; }
   </style>
 </head>
@@ -30,11 +32,93 @@
     </a>
     <div class="d-flex align-items-center gap-2 ms-auto">
       <span class="badge bg-success-subtle text-success border border-success-subtle d-none d-md-inline" id="statusBadge">Pronto</span>
+      <button class="btn btn-sm btn-outline-danger d-none" id="btnLogout" title="Encerrar sessão"><i class="bi bi-box-arrow-right me-1"></i> Sair</button>
     </div>
   </div>
 </nav>
 
-<div class="container-fluid px-3 px-md-4 py-4">
+<!-- Modal / Tela de Bloqueio de Acesso -->
+<div id="authScreen" class="d-flex align-items-center justify-content-center position-fixed top-0 start-0 w-100 h-100" style="background: rgba(15, 23, 42, 0.95); z-index: 1050; backdrop-filter: blur(6px);">
+  <div class="card p-4 shadow-lg border-secondary" style="max-width: 420px; width: 90%;">
+    <div class="text-center mb-3">
+      <i class="bi bi-shield-lock text-primary fs-1"></i>
+      <h4 class="mt-2 fw-bold">Acesso Restrito</h4>
+      <p class="text-secondary small mb-0">Informe sua API Key autorizada do KorpDB para continuar.</p>
+    </div>
+    <form id="authForm">
+      <div class="mb-3">
+        <label for="modalApiKey" class="form-label small fw-semibold">API Key / Token</label>
+        <div class="input-group">
+          <input type="password" id="modalApiKey" class="form-control" placeholder="Cole sua chave aqui..." required autofocus>
+          <button class="btn btn-outline-secondary" type="button" id="btnToggleModalKey"><i class="bi bi-eye"></i></button>
+        </div>
+        <div id="authError" class="text-danger small mt-2 d-none"></div>
+      </div>
+      <button type="submit" id="btnAuthSubmit" class="btn btn-primary w-100 fw-semibold">
+        <i class="bi bi-check2-circle me-1"></i> Autenticar e Entrar
+      </button>
+    </form>
+  </div>
+</div>
+
+<div class="container-fluid px-3 px-md-4 py-4 d-none" id="mainContent">
+  <!-- Visão Geral do Catálogo (Topo) -->
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <div class="d-flex align-items-center gap-2">
+      <span class="text-uppercase fw-bold text-secondary small">
+        <i class="bi bi-pie-chart-fill me-1 text-primary"></i> Visão do Catálogo
+      </span>
+      <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.72rem;">KorpDB Data</span>
+    </div>
+    <button class="btn btn-sm btn-link text-secondary text-decoration-none p-0" id="btnRefreshStats" title="Recarregar contadores">
+      <i class="bi bi-arrow-clockwise me-1"></i> Atualizar métricas
+    </button>
+  </div>
+  <div class="row g-2 mb-4" id="statsRow">
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="card stat-card p-2 text-center h-100" id="statCardTotal" title="Ver todos os títulos">
+        <span class="text-secondary small fw-medium"><i class="bi bi-collection-play text-primary me-1"></i> Total Geral</span>
+        <h4 class="fw-bold text-white mb-0 mt-1" id="statTotal">-</h4>
+        <small class="text-secondary" style="font-size: 0.72rem;">títulos no catálogo</small>
+      </div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="card stat-card p-2 text-center h-100" id="statCardMovies" title="Ver filmes">
+        <span class="text-secondary small fw-medium"><i class="bi bi-film text-info me-1"></i> Filmes</span>
+        <h4 class="fw-bold text-info mb-0 mt-1" id="statMovies">-</h4>
+        <small class="text-secondary" style="font-size: 0.72rem;">longas-metragens</small>
+      </div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="card stat-card p-2 text-center h-100" id="statCardTV" title="Ver séries">
+        <span class="text-secondary small fw-medium"><i class="bi bi-tv text-success me-1"></i> Séries</span>
+        <h4 class="fw-bold text-success mb-0 mt-1" id="statTV">-</h4>
+        <small class="text-secondary" style="font-size: 0.72rem;">séries & shows</small>
+      </div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="card stat-card p-2 text-center h-100" id="statCardAnimation" title="Ver desenhos e animações">
+        <span class="text-secondary small fw-medium"><i class="bi bi-palette text-warning me-1"></i> Desenhos / Animação</span>
+        <h4 class="fw-bold text-warning mb-0 mt-1" id="statAnimation">-</h4>
+        <small class="text-secondary" style="font-size: 0.72rem;">conteúdo animado</small>
+      </div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="card stat-card p-2 text-center h-100" id="statCardAnime" title="Ver animes">
+        <span class="text-secondary small fw-medium"><i class="bi bi-fire text-danger me-1"></i> Animes</span>
+        <h4 class="fw-bold text-danger mb-0 mt-1" id="statAnime">-</h4>
+        <small class="text-secondary" style="font-size: 0.72rem;">origem japonesa</small>
+      </div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+      <div class="card stat-card p-2 text-center h-100" id="statCardDorama" title="Ver doramas">
+        <span class="text-secondary small fw-medium"><i class="bi bi-heart-fill text-danger-emphasis me-1"></i> Doramas</span>
+        <h4 class="fw-bold text-danger-emphasis mb-0 mt-1" id="statDorama">-</h4>
+        <small class="text-secondary" style="font-size: 0.72rem;">k-dramas coreanos</small>
+      </div>
+    </div>
+  </div>
+
   <!-- Bar de Configurações da API -->
   <div class="card mb-4">
     <div class="card-body py-2">
@@ -48,7 +132,7 @@
         <div class="col-md-5">
           <div class="input-group input-group-sm">
             <span class="input-group-text"><i class="bi bi-key me-1"></i> API Key / Token</span>
-            <input type="password" id="apiKey" class="form-control" value="I94J7bDzgn3ccooY7jtH17Kb5viaE1D9">
+            <input type="password" id="apiKey" class="form-control" value="">
             <button class="btn btn-outline-secondary" type="button" id="btnToggleKey"><i class="bi bi-eye"></i></button>
           </div>
         </div>
@@ -186,7 +270,7 @@
     <div class="tab-pane fade" id="tab-import">
       <div class="card p-3 mb-3">
         <h6 class="text-secondary text-uppercase fw-bold mb-2">Ingestão Sob Demanda (OMDb / TMDb)</h6>
-        <div class="row g-2 align-items-center">
+        <div class="row g-2 align-items-center mb-3">
           <div class="col-md-3">
             <input type="text" id="importImdbId" class="form-control" placeholder="IMDb ID (ex: tt0816692)">
           </div>
@@ -198,6 +282,26 @@
           </div>
           <div class="col-md-3">
             <button class="btn btn-outline-primary w-100" id="btnImportTmdb"><i class="bi bi-box-arrow-in-down me-1"></i> Ingerir via TMDb</button>
+          </div>
+        </div>
+        <hr class="border-secondary my-2">
+        <h6 class="text-secondary text-uppercase fw-bold mb-2">Ingestão em Lote - Dumps Diários Oficiais TMDb</h6>
+        <div class="row g-2 align-items-center">
+          <div class="col-md-3">
+            <select id="dumpType" class="form-select form-select-sm">
+              <option value="both">Filmes e Séries (Ambos)</option>
+              <option value="movie">Somente Filmes (movie_ids)</option>
+              <option value="tv">Somente Séries (tv_series_ids)</option>
+            </select>
+          </div>
+          <div class="col-md-3">
+            <input type="number" step="0.5" id="dumpMinPop" class="form-control form-control-sm" placeholder="Popularidade Mínima" value="1.0">
+          </div>
+          <div class="col-md-3">
+            <input type="text" id="dumpDate" class="form-control form-control-sm" placeholder="Data MM_DD_YYYY (opcional)">
+          </div>
+          <div class="col-md-3">
+            <button class="btn btn-sm btn-success w-100" id="btnImportDump"><i class="bi bi-cloud-arrow-down-fill me-1"></i> Ingerir Dump Diário</button>
           </div>
         </div>
       </div>
@@ -255,9 +359,89 @@
 
   // Carregar preferências salvas
   apiBaseInput.value = localStorage.getItem('korpdb_base') || defaultBase;
-  if (localStorage.getItem('korpdb_key')) {
-    apiKeyInput.value = localStorage.getItem('korpdb_key');
+  const savedKey = localStorage.getItem('korpdb_key');
+  if (savedKey) {
+    apiKeyInput.value = savedKey;
   }
+
+  // Elementos de Autenticação
+  const authScreen = document.getElementById('authScreen');
+  const mainContent = document.getElementById('mainContent');
+  const btnLogout = document.getElementById('btnLogout');
+  const modalApiKey = document.getElementById('modalApiKey');
+  const authForm = document.getElementById('authForm');
+  const authError = document.getElementById('authError');
+  const btnAuthSubmit = document.getElementById('btnAuthSubmit');
+
+  document.getElementById('btnToggleModalKey').addEventListener('click', () => {
+    modalApiKey.type = modalApiKey.type === 'password' ? 'text' : 'password';
+  });
+
+  async function validateAccessKey(keyToTest) {
+    const base = (apiBaseInput.value || defaultBase).replace(/\/+$/, '');
+    const url = `${base}/api/v1/titles?limit=1`;
+    const res = await fetch(url, {
+      headers: {
+        'Accept': 'application/json',
+        'X-API-Key': keyToTest
+      }
+    });
+    return res.ok;
+  }
+
+  function unlockInterface(validKey) {
+    localStorage.setItem('korpdb_key', validKey);
+    apiKeyInput.value = validKey;
+    authScreen.classList.add('d-none');
+    mainContent.classList.remove('d-none');
+    btnLogout.classList.remove('d-none');
+  }
+
+  function lockInterface() {
+    localStorage.removeItem('korpdb_key');
+    apiKeyInput.value = '';
+    modalApiKey.value = '';
+    mainContent.classList.add('d-none');
+    btnLogout.classList.add('d-none');
+    authScreen.classList.remove('d-none');
+  }
+
+  btnLogout.addEventListener('click', () => {
+    if (confirm('Deseja realmente sair e bloquear a interface?')) {
+      lockInterface();
+    }
+  });
+
+  authForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    authError.classList.add('d-none');
+    const inputVal = modalApiKey.value.trim();
+    if (!inputVal) {
+      authError.textContent = 'Por favor, informe a chave da API.';
+      authError.classList.remove('d-none');
+      return;
+    }
+
+    btnAuthSubmit.disabled = true;
+    btnAuthSubmit.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Validando chave...';
+
+    try {
+      const isValid = await validateAccessKey(inputVal);
+      if (isValid) {
+        unlockInterface(inputVal);
+        loadInitialCatalog();
+      } else {
+        authError.textContent = 'Chave inválida ou não autorizada pela API (401/403).';
+        authError.classList.remove('d-none');
+      }
+    } catch (err) {
+      authError.textContent = 'Falha ao conectar com o servidor: ' + (err.message || err);
+      authError.classList.remove('d-none');
+    } finally {
+      btnAuthSubmit.disabled = false;
+      btnAuthSubmit.innerHTML = '<i class="bi bi-check2-circle me-1"></i> Autenticar e Entrar';
+    }
+  });
 
   apiBaseInput.addEventListener('change', () => localStorage.setItem('korpdb_base', apiBaseInput.value.trim()));
   apiKeyInput.addEventListener('change', () => localStorage.setItem('korpdb_key', apiKeyInput.value.trim()));
@@ -306,6 +490,11 @@
       const data = await res.json().catch(() => null);
 
       if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          lockInterface();
+          authError.textContent = 'Sessão expirada ou chave não autorizada (401/403).';
+          authError.classList.remove('d-none');
+        }
         statusBadge.className = 'badge text-bg-danger';
         statusBadge.textContent = `Erro ${res.status}`;
         throw new Error((data && data.error) || `HTTP ${res.status}`);
@@ -347,6 +536,12 @@
 
       const col = document.createElement('div');
       col.className = 'col';
+
+      let providerBadges = '';
+      if (item.providers && item.providers.length > 0) {
+        providerBadges = `<div class="d-flex flex-wrap gap-1 my-1">${item.providers.slice(0, 3).map(p => `<span class="badge bg-dark-subtle border border-secondary text-light-emphasis" style="font-size:0.65rem;">${p.name}</span>`).join('')}</div>`;
+      }
+
       col.innerHTML = `
         <div class="card h-100 shadow-sm border-0 position-relative">
           <img src="${poster}" class="poster-img" alt="${title}" loading="lazy">
@@ -357,7 +552,8 @@
                 <span class="badge text-bg-warning badge-rating"><i class="bi bi-star-fill text-dark me-1"></i>${rating}</span>
               </div>
               <h6 class="card-title text-truncate mb-1" title="${title}">${title}</h6>
-              <div class="text-secondary small mb-2">${year}</div>
+              <div class="text-secondary small">${year}</div>
+              ${providerBadges}
             </div>
             <button class="btn btn-sm btn-outline-primary w-100 btn-detail mt-1">Ver Detalhes</button>
           </div>
@@ -409,22 +605,37 @@
       document.querySelectorAll('.streaming-btn').forEach(b => b.classList.remove('active'));
       this.classList.add('active');
       currentStreaming = this.dataset.provider;
-      runDiscoverStreaming();
+      fetchStreamingCatalog(false);
     });
   });
 
-  document.getElementById('btnRunStreaming').addEventListener('click', () => runDiscoverStreaming());
+  document.getElementById('btnRunStreaming').addEventListener('click', () => fetchStreamingCatalog(true));
 
-  async function runDiscoverStreaming() {
+  async function fetchStreamingCatalog(forceDiscover) {
     const type = document.getElementById('streamingMediaType').value;
     const pages = document.getElementById('streamingPages').value || 1;
-    const path = `/api/v1/providers/tmdb/discover?provider=${currentStreaming}&type=${type}&pages=${pages}`;
     try {
-      const data = await apiFetch(path, { method: 'POST' });
-      // Após importar ou descobrir, carrega títulos recentes
-      const list = await apiFetch(`/api/v1/titles?type=${type}&limit=24`);
+      if (!forceDiscover) {
+        // Tenta buscar diretamente do banco de dados local com o filtro de streaming
+        const list = await apiFetch(`/api/v1/titles?provider=${encodeURIComponent(currentStreaming)}&type=${type}&limit=24`);
+        const items = Array.isArray(list) ? list : (list.results || []);
+        if (items.length > 0) {
+          renderCards(items);
+          return;
+        }
+      }
+
+      // Se forçado ou se não houver registros locais do provedor, aciona o discover do TMDb
+      const path = `/api/v1/providers/tmdb/discover?provider=${encodeURIComponent(currentStreaming)}&type=${type}&pages=${pages}`;
+      await apiFetch(path, { method: 'POST' });
+
+      // Atualiza listagem trazendo os títulos filtrados pelo provedor
+      const list = await apiFetch(`/api/v1/titles?provider=${encodeURIComponent(currentStreaming)}&type=${type}&limit=24`);
       renderCards(Array.isArray(list) ? list : (list.results || []));
-    } catch (e) {}
+      loadStats();
+    } catch (e) {
+      console.error(e);
+    }
   }
 
   // Especiais (Doramas & Desenhos)
@@ -467,6 +678,7 @@
     try {
       const data = await apiFetch(`/api/v1/providers/omdb/${imdbId}`, { method: 'POST' });
       alert(`Sucesso: ${data.message || 'Importado'}`);
+      loadStats();
     } catch (e) {}
   });
 
@@ -477,15 +689,112 @@
     try {
       const data = await apiFetch(`/api/v1/providers/tmdb/movie/${tmdbId}`, { method: 'POST' });
       alert(`Sucesso: ${data.message || 'Importado'}`);
+      loadStats();
     } catch (e) {}
   });
 
+  // Ingestão TMDb Dump Diário
+  document.getElementById('btnImportDump').addEventListener('click', async () => {
+    const type = document.getElementById('dumpType').value;
+    const minPop = document.getElementById('dumpMinPop').value || '1.0';
+    const date = document.getElementById('dumpDate').value.trim();
+    let url = `/api/v1/providers/tmdb/dump?type=${encodeURIComponent(type)}&min_popularity=${encodeURIComponent(minPop)}`;
+    if (date) url += `&date=${encodeURIComponent(date)}`;
+
+    if (!confirm(`Deseja iniciar o processamento do dump diário (${type})? Essa operação lê o stream oficial TMDb e atualiza o banco em lotes.`)) {
+      return;
+    }
+
+    try {
+      const btn = document.getElementById('btnImportDump');
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Baixando e processando...';
+      const data = await apiFetch(url, { method: 'POST' });
+      alert(`Processamento concluído com sucesso!\nLinhas processadas: ${data.processed_rows || 0}\nRegistros ingeridos: ${data.imported_rows || 0}\nDuração: ${data.duration || ''}`);
+      loadStats();
+      loadInitialCatalog();
+    } catch (e) {
+    } finally {
+      const btn = document.getElementById('btnImportDump');
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-cloud-arrow-down-fill me-1"></i> Ingerir Dump Diário';
+    }
+  });
+
+  // Obter e exibir estatísticas do catálogo no topo
+  async function loadStats() {
+    try {
+      const stats = await apiFetch('/api/v1/stats');
+      if (stats) {
+        document.getElementById('statTotal').textContent = Number(stats.total || 0).toLocaleString('pt-BR');
+        document.getElementById('statMovies').textContent = Number(stats.movies || 0).toLocaleString('pt-BR');
+        document.getElementById('statTV').textContent = Number(stats.tv_shows || 0).toLocaleString('pt-BR');
+        document.getElementById('statAnimation').textContent = Number(stats.animation || 0).toLocaleString('pt-BR');
+        document.getElementById('statAnime').textContent = Number(stats.anime || 0).toLocaleString('pt-BR');
+        document.getElementById('statDorama').textContent = Number(stats.dorama || 0).toLocaleString('pt-BR');
+      }
+    } catch (e) {}
+  }
+
+  // Interações com os Cards de Estatísticas
+  document.getElementById('btnRefreshStats').addEventListener('click', loadStats);
+
+  document.getElementById('statCardTotal').addEventListener('click', () => loadInitialCatalog());
+  document.getElementById('statCardMovies').addEventListener('click', async () => {
+    try {
+      const list = await apiFetch('/api/v1/titles?type=movie&limit=24');
+      renderCards(Array.isArray(list) ? list : (list.results || []));
+    } catch (e) {}
+  });
+  document.getElementById('statCardTV').addEventListener('click', async () => {
+    try {
+      const list = await apiFetch('/api/v1/titles?type=tv&limit=24');
+      renderCards(Array.isArray(list) ? list : (list.results || []));
+    } catch (e) {}
+  });
+  document.getElementById('statCardAnimation').addEventListener('click', async () => {
+    const tab = document.querySelector('[data-bs-target="#tab-special"]');
+    if (tab) tab.click();
+    const btn = document.querySelector('.special-btn[data-category="desenhos"][data-type="movie"]');
+    if (btn) btn.click();
+  });
+  document.getElementById('statCardAnime').addEventListener('click', async () => {
+    const tab = document.querySelector('[data-bs-target="#tab-special"]');
+    if (tab) tab.click();
+    const btn = document.querySelector('.special-btn[data-category="anime"]');
+    if (btn) btn.click();
+  });
+  document.getElementById('statCardDorama').addEventListener('click', async () => {
+    const tab = document.querySelector('[data-bs-target="#tab-special"]');
+    if (tab) tab.click();
+    const btn = document.querySelector('.special-btn[data-category="dorama"]');
+    if (btn) btn.click();
+  });
+
   // Carregar catálogo inicial
-  (async function init() {
+  async function loadInitialCatalog() {
+    loadStats();
     try {
       const list = await apiFetch('/api/v1/titles?limit=18');
       renderCards(Array.isArray(list) ? list : (list.results || []));
     } catch (e) {}
+  }
+
+  // Inicialização com checagem de chave existente
+  (async function init() {
+    const key = localStorage.getItem('korpdb_key');
+    if (key) {
+      modalApiKey.value = key;
+      try {
+        const ok = await validateAccessKey(key);
+        if (ok) {
+          unlockInterface(key);
+          loadInitialCatalog();
+          return;
+        }
+      } catch (e) {}
+    }
+    lockInterface();
   })();
 </script>
 </body>

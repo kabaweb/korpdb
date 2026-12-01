@@ -20,7 +20,9 @@ func NewTitleHandler(repo *repository.TitleRepository, importer *importer.TMDbIm
 
 func (h *TitleHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /health", h.HealthCheck)
+	mux.HandleFunc("GET /api/v1/stats", h.GetStats)
 	mux.HandleFunc("GET /api/v1/genres", h.ListGenres)
+	mux.HandleFunc("GET /api/v1/providers", h.ListProviders)
 	mux.HandleFunc("GET /api/v1/titles", h.ListTitles)
 	mux.HandleFunc("GET /api/v1/movies", h.ListMovies)
 	mux.HandleFunc("GET /api/v1/tv", h.ListTV)
@@ -39,6 +41,7 @@ func (h *TitleHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/providers/tmdb/tv/{id}", h.ImportTMDbTV)
 	mux.HandleFunc("POST /api/v1/providers/tmdb/batch", h.ImportTMDbBatch)
 	mux.HandleFunc("POST /api/v1/providers/tmdb/discover", h.DiscoverTMDb)
+	mux.HandleFunc("POST /api/v1/providers/tmdb/dump", h.ImportTMDbDump)
 	mux.HandleFunc("POST /api/v1/providers/tmdb/sync", h.SyncTMDbNew)
 	mux.HandleFunc("POST /api/v1/sync", h.SyncTMDbNew)
 	mux.HandleFunc("POST /api/v1/providers/omdb/{imdb_id}", h.ImportOMDb)
@@ -52,6 +55,15 @@ func (h *TitleHandler) HealthCheck(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusOK, map[string]string{"status": "ok", "service": "korpdb-api"})
 }
 
+func (h *TitleHandler) GetStats(w http.ResponseWriter, r *http.Request) {
+	stats, err := h.repo.GetStats(r.Context())
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "erro ao consultar estatisticas do catalogo: "+err.Error())
+		return
+	}
+	jsonResponse(w, http.StatusOK, stats)
+}
+
 func (h *TitleHandler) ListGenres(w http.ResponseWriter, r *http.Request) {
 	genres, err := h.repo.ListGenres(r.Context())
 	if err != nil {
@@ -59,6 +71,15 @@ func (h *TitleHandler) ListGenres(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonResponse(w, http.StatusOK, genres)
+}
+
+func (h *TitleHandler) ListProviders(w http.ResponseWriter, r *http.Request) {
+	providers, err := h.repo.ListProviders(r.Context())
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "erro ao listar provedores: "+err.Error())
+		return
+	}
+	jsonResponse(w, http.StatusOK, providers)
 }
 
 func (h *TitleHandler) ListTitles(w http.ResponseWriter, r *http.Request) {
@@ -71,12 +92,18 @@ func (h *TitleHandler) ListTitles(w http.ResponseWriter, r *http.Request) {
 		search = q.Get("q")
 	}
 
+	provider := q.Get("provider")
+	if provider == "" {
+		provider = q.Get("watch_provider")
+	}
+
 	params := model.FilterParams{
-		Page:    page,
-		Limit:   limit,
-		Type:    q.Get("type"),
-		Search:  search,
-		Country: q.Get("country"),
+		Page:     page,
+		Limit:    limit,
+		Type:     q.Get("type"),
+		Search:   search,
+		Country:  q.Get("country"),
+		Provider: provider,
 	}
 
 	res, err := h.repo.List(r.Context(), params)
@@ -93,11 +120,17 @@ func (h *TitleHandler) ListMovies(w http.ResponseWriter, r *http.Request) {
 	page, _ := strconv.Atoi(q.Get("page"))
 	limit, _ := strconv.Atoi(q.Get("limit"))
 
+	provider := q.Get("provider")
+	if provider == "" {
+		provider = q.Get("watch_provider")
+	}
+
 	params := model.FilterParams{
-		Page:   page,
-		Limit:  limit,
-		Type:   string(model.MediaTypeMovie),
-		Search: q.Get("search"),
+		Page:     page,
+		Limit:    limit,
+		Type:     string(model.MediaTypeMovie),
+		Search:   q.Get("search"),
+		Provider: provider,
 	}
 
 	res, err := h.repo.List(r.Context(), params)
@@ -113,11 +146,17 @@ func (h *TitleHandler) ListTV(w http.ResponseWriter, r *http.Request) {
 	page, _ := strconv.Atoi(q.Get("page"))
 	limit, _ := strconv.Atoi(q.Get("limit"))
 
+	provider := q.Get("provider")
+	if provider == "" {
+		provider = q.Get("watch_provider")
+	}
+
 	params := model.FilterParams{
-		Page:   page,
-		Limit:  limit,
-		Type:   string(model.MediaTypeTV),
-		Search: q.Get("search"),
+		Page:     page,
+		Limit:    limit,
+		Type:     string(model.MediaTypeTV),
+		Search:   q.Get("search"),
+		Provider: provider,
 	}
 
 	res, err := h.repo.List(r.Context(), params)
@@ -299,6 +338,29 @@ func (h *TitleHandler) ImportOMDb(w http.ResponseWriter, r *http.Request) {
 		"id":      id,
 		"imdb_id": imdbID,
 	})
+}
+
+func (h *TitleHandler) ImportTMDbDump(w http.ResponseWriter, r *http.Request) {
+	mediaType := r.URL.Query().Get("type")
+	if mediaType == "" {
+		mediaType = "both"
+	}
+	dateStr := r.URL.Query().Get("date")
+	minPopularity := 1.0
+	if p := r.URL.Query().Get("min_popularity"); p != "" {
+		if val, err := strconv.ParseFloat(p, 64); err == nil && val >= 0 {
+			minPopularity = val
+		}
+	}
+	includeAdult := r.URL.Query().Get("include_adult") == "true"
+
+	res, err := h.importer.ImportDailyDump(r.Context(), mediaType, dateStr, minPopularity, includeAdult)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "falha na importacao do dump: "+err.Error())
+		return
+	}
+
+	jsonResponse(w, http.StatusOK, res)
 }
 
 func (h *TitleHandler) SyncTMDbNew(w http.ResponseWriter, r *http.Request) {

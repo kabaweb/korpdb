@@ -35,6 +35,7 @@ type Title struct {
 	RawData          json.RawMessage `json:"raw_data,omitempty"`
 	Genres           []Genre         `json:"genres,omitempty"`
 	ContentRatings   []ContentRating `json:"content_ratings,omitempty"`
+	Providers        []Provider      `json:"providers,omitempty"`
 	CreatedAt        time.Time       `json:"created_at"`
 	UpdatedAt        time.Time       `json:"updated_at"`
 }
@@ -73,15 +74,25 @@ type CreateTitleInput struct {
 	RawData          json.RawMessage `json:"raw_data"`
 	Genres           []Genre         `json:"genres"`
 	Ratings          []ContentRating `json:"ratings"`
+	Providers        []Provider      `json:"providers,omitempty"`
+}
+
+// Provider dados de plataforma de streaming
+type Provider struct {
+	ID       int    `json:"id"`
+	Slug     string `json:"slug"`
+	Name     string `json:"name"`
+	LogoPath string `json:"logo_path,omitempty"`
 }
 
 // FilterParams parâmetros de consulta e paginação
 type FilterParams struct {
-	Page    int
-	Limit   int
-	Type    string
-	Search  string
-	Country string
+	Page     int
+	Limit    int
+	Type     string
+	Search   string
+	Country  string
+	Provider string
 }
 
 // PaginatedResult resposta paginada padrão TMDb
@@ -90,4 +101,35 @@ type PaginatedResult struct {
 	TotalPages   int     `json:"total_pages"`
 	TotalResults int     `json:"total_results"`
 	Results      []Title `json:"results"`
+}
+
+// DumpTitle registro condensado extraído de dumps diários do TMDb
+type DumpTitle struct {
+	Slug          string    `json:"slug"`
+	TmdbID        int       `json:"tmdb_id"`
+	Type          MediaType `json:"type"`
+	OriginalTitle string    `json:"original_title"`
+	Title         string    `json:"title"`
+	Popularity    float64   `json:"popularity"`
+}
+
+// DumpResult estatísticas do processamento de dump diário
+type DumpResult struct {
+	Status        string         `json:"status"`
+	MediaType     string         `json:"media_type"`
+	Date          string         `json:"date"`
+	ProcessedRows int            `json:"processed_rows"`
+	ImportedRows  int            `json:"imported_rows"`
+	Duration      string         `json:"duration"`
+	Details       map[string]any `json:"details,omitempty"`
+}
+
+// CatalogStats agrega contagens de títulos por formato e categoria no catálogo
+type CatalogStats struct {
+	Total     int `json:"total"`
+	Movies    int `json:"movies"`
+	TVShows   int `json:"tv_shows"`
+	Animation int `json:"animation"`
+	Anime     int `json:"anime"`
+	Dorama    int `json:"dorama"`
 }

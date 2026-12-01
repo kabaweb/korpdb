@@ -1,40 +1,17 @@
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: korpdb-postgres
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: korp
-      POSTGRES_PASSWORD: korp123
-      POSTGRES_DB: korpdb
-    ports:
-      - "5432:5432"
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-      - ./migrations/001_initial_schema.sql:/docker-entrypoint-initdb.d/001_initial_schema.sql:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U korp -d korpdb"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-
   api:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: korpdb-api
     restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
     ports:
       - "8080:8080"
     environment:
       PORT: "8080"
-      DATABASE_URL: "postgres://korp:korp123@postgres:5432/korpdb?sslmode=disable"
+      DATABASE_URL: "${DATABASE_URL:-postgresql://postgres:0c2883a4c8ddd231d298da3708d93a8e@192.168.1.99:5432/korpdb?sslmode=disable}"
       MIGRATION_FILE: "migrations/001_initial_schema.sql"
       TMDB_API_KEY: "${TMDB_API_KEY:-422bed416174bf06efb272245ced4c7b}"
       OMDB_API_KEY: "${OMDB_API_KEY:-372060e4}"
-
-volumes:
-  pgdata:
+      AUTO_DUMP_SEED: "${AUTO_DUMP_SEED:-false}"
+      SYNC_DAILY_DUMP: "${SYNC_DAILY_DUMP:-true}"
