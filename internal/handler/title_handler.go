@@ -38,6 +38,8 @@ func (h *TitleHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/providers/tmdb/movie/{id}", h.ImportTMDbMovie)
 	mux.HandleFunc("POST /api/v1/providers/tmdb/tv/{id}", h.ImportTMDbTV)
 	mux.HandleFunc("POST /api/v1/providers/tmdb/batch", h.ImportTMDbBatch)
+	mux.HandleFunc("POST /api/v1/providers/tmdb/sync", h.SyncTMDbNew)
+	mux.HandleFunc("POST /api/v1/sync", h.SyncTMDbNew)
 	mux.HandleFunc("POST /api/v1/providers/omdb/{imdb_id}", h.ImportOMDb)
 	mux.HandleFunc("POST /api/v1/providers/imdb/{imdb_id}", h.ImportOMDb)
 }
@@ -60,11 +62,16 @@ func (h *TitleHandler) ListTitles(w http.ResponseWriter, r *http.Request) {
 	page, _ := strconv.Atoi(q.Get("page"))
 	limit, _ := strconv.Atoi(q.Get("limit"))
 
+	search := q.Get("search")
+	if search == "" {
+		search = q.Get("q")
+	}
+
 	params := model.FilterParams{
 		Page:    page,
 		Limit:   limit,
 		Type:    q.Get("type"),
-		Search:  q.Get("search"),
+		Search:  search,
 		Country: q.Get("country"),
 	}
 
@@ -260,6 +267,23 @@ func (h *TitleHandler) ImportOMDb(w http.ResponseWriter, r *http.Request) {
 		"id":      id,
 		"imdb_id": imdbID,
 	})
+}
+
+func (h *TitleHandler) SyncTMDbNew(w http.ResponseWriter, r *http.Request) {
+	pages := 1
+	if p := r.URL.Query().Get("pages"); p != "" {
+		if val, err := strconv.Atoi(p); err == nil && val > 0 {
+			pages = val
+		}
+	}
+
+	res, err := h.importer.SyncNewTitles(r.Context(), pages)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "falha ao sincronizar novidades: "+err.Error())
+		return
+	}
+
+	jsonResponse(w, http.StatusOK, res)
 }
 
 func jsonResponse(w http.ResponseWriter, status int, data any) {

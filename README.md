@@ -234,6 +234,24 @@ Executa dump em lote de títulos do TMDb.
   }
   ```
 
+#### `POST /api/v1/sync` ou `POST /api/v1/providers/tmdb/sync`
+Sincroniza automaticamente lançamentos e novidades recentes de filmes e séries (`now_playing`, `upcoming`, `on_the_air`, `airing_today`). Executa upsert no banco (inserindo novos e atualizando notas/popularidade dos existentes).
+- **Query Parameters:**
+  - `pages` *(inteiro, padrão `1`, máx `10`)*: Quantidade de páginas a varrer para cada categoria de novidade.
+- **Exemplo de Resposta (`200 OK`):**
+  ```json
+  {
+    "total_imported": 78,
+    "total_errors": 2,
+    "categories": {
+      "movie_now_playing": { "imported": 20, ... },
+      "movie_upcoming": { "imported": 20, ... },
+      "tv_on_the_air": { "imported": 19, ... },
+      "tv_airing_today": { "imported": 19, ... }
+    }
+  }
+  ```
+
 #### `POST /api/v1/providers/omdb/{imdb_id}` (ou `/imdb/{imdb_id}`)
 Importa ou enriquece um título informando o ID do IMDb (ex: `tt0816692`).
 

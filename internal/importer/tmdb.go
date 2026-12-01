@@ -363,6 +363,48 @@ func (imp *TMDbImporter) ImportBatch(ctx context.Context, mediaType, category st
 	}, nil
 }
 
+// SyncNewTitles busca lançamentos e novidades recentes no TMDb (now_playing, upcoming, on_the_air, airing_today)
+func (imp *TMDbImporter) SyncNewTitles(ctx context.Context, pages int) (map[string]any, error) {
+	if pages < 1 {
+		pages = 1
+	}
+	tasks := []struct {
+		mediaType string
+		category  string
+	}{
+		{"movie", "now_playing"},
+		{"movie", "upcoming"},
+		{"tv", "on_the_air"},
+		{"tv", "airing_today"},
+	}
+
+	totalImported := 0
+	totalErrors := 0
+	details := make(map[string]any)
+
+	for _, t := range tasks {
+		res, err := imp.ImportBatch(ctx, t.mediaType, t.category, pages)
+		key := t.mediaType + "_" + t.category
+		if err != nil {
+			details[key] = map[string]any{"error": err.Error()}
+			continue
+		}
+		if n, ok := res["imported"].(int); ok {
+			totalImported += n
+		}
+		if e, ok := res["errors"].(int); ok {
+			totalErrors += e
+		}
+		details[key] = res
+	}
+
+	return map[string]any{
+		"total_imported": totalImported,
+		"total_errors":   totalErrors,
+		"categories":     details,
+	}, nil
+}
+
 // ImportOMDb importa ou enriquece um título a partir do OMDb pelo IMDb ID (tt...)
 func (imp *TMDbImporter) ImportOMDb(ctx context.Context, imdbID string) (string, error) {
 	if imp.omdbApiKey == "" {

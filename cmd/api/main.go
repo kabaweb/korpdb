@@ -29,6 +29,10 @@ func main() {
 	if p, err := strconv.Atoi(getEnv("AUTO_SEED_PAGES", "2")); err == nil && p > 0 {
 		seedPages = p
 	}
+	syncHours := 12
+	if h, err := strconv.Atoi(getEnv("SYNC_INTERVAL_HOURS", "12")); err == nil {
+		syncHours = h
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -114,6 +118,27 @@ func main() {
 				log.Println("[INFO] Auto-seed concluído com sucesso!")
 			} else {
 				log.Printf("[INFO] Banco de dados já possui %d títulos cadastrados. Auto-seed ignorado.", count)
+			}
+		}()
+	}
+
+	// Sincronização periódica em background de lançamentos e novidades do TMDb
+	if syncHours > 0 && tmdbApiKey != "" {
+		ticker := time.NewTicker(time.Duration(syncHours) * time.Hour)
+		defer ticker.Stop()
+		log.Printf("[INFO] Agendador de novidades ativo: sincronizando a cada %d hora(s).", syncHours)
+
+		go func() {
+			for range ticker.C {
+				log.Println("[INFO] Disparando sincronização periódica de novidades TMDb...")
+				syncCtx, syncCancel := context.WithTimeout(context.Background(), 10*time.Minute)
+				res, err := tmdbImporter.SyncNewTitles(syncCtx, 1)
+				syncCancel()
+				if err != nil {
+					log.Printf("[WARN] Falha na sincronização periódica: %v", err)
+				} else {
+					log.Printf("[INFO] Sincronização periódica concluída: %v novos/atualizados", res["total_imported"])
+				}
 			}
 		}()
 	}
