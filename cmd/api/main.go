@@ -56,9 +56,11 @@ func main() {
 	titleRepo := repository.NewTitleRepository(pool)
 	tmdbImporter := importer.NewTMDbImporter(tmdbApiKey, omdbApiKey, titleRepo)
 	titleHandler := handler.NewTitleHandler(titleRepo, tmdbImporter)
+	tmdbHandler := handler.NewTMDbHandler(titleRepo, tmdbImporter)
 
 	mux := http.NewServeMux()
 	titleHandler.RegisterRoutes(mux)
+	tmdbHandler.RegisterRoutes(mux)
 
 	// Middleware de proteção por API Key (rotas /api/v1/...)
 	authedHandler := handler.APIKeyMiddleware(serverApiKey, mux)

@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-bs-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KorpDB - Explorer & Test Console</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <style>
+    body { min-height: 100vh; background-color: #0f172a; color: #f8fafc; }
+    .navbar { background-color: #1e293b; border-bottom: 1px solid #334155; }
+    .card { background-color: #1e293b; border-color: #334155; }
+    .card-title { font-size: 1rem; font-weight: 600; }
+    .poster-img { width: 100%; aspect-ratio: 2/3; object-fit: cover; border-top-left-radius: calc(0.375rem - 1px); border-top-right-radius: calc(0.375rem - 1px); background-color: #0b1120; }
+    .badge-rating { font-size: 0.8rem; }
+    .nav-pills .nav-link { color: #94a3b8; }
+    .nav-pills .nav-link.active { background-color: #3b82f6; color: #fff; }
+    .streaming-btn.active { border-color: #38bdf8; box-shadow: 0 0 10px rgba(56, 189, 248, 0.4); }
+    pre { background-color: #090d16; color: #38bdf8; padding: 1rem; border-radius: 0.5rem; max-height: 500px; overflow-y: auto; font-size: 0.82rem; }
+  </style>
+</head>
+<body>
+
+<nav class="navbar navbar-expand-lg navbar-dark px-3 py-2 sticky-top shadow-sm">
+  <div class="container-fluid">
+    <a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="#">
+      <i class="bi bi-film text-primary fs-4"></i>
+      <span>KorpDB</span>
+      <span class="badge text-bg-primary fs-6 fw-normal">v1.2</span>
+    </a>
+    <div class="d-flex align-items-center gap-2 ms-auto">
+      <span class="badge bg-success-subtle text-success border border-success-subtle d-none d-md-inline" id="statusBadge">Pronto</span>
+    </div>
+  </div>
+</nav>
+
+<div class="container-fluid px-3 px-md-4 py-4">
+  <!-- Bar de Configurações da API -->
+  <div class="card mb-4">
+    <div class="card-body py-2">
+      <div class="row g-2 align-items-center">
+        <div class="col-md-5">
+          <div class="input-group input-group-sm">
+            <span class="input-group-text"><i class="bi bi-link-45deg me-1"></i> Base URL</span>
+            <input type="text" id="apiBase" class="form-control" placeholder="https://tmdb.kabaweb.in">
+          </div>
+        </div>
+        <div class="col-md-5">
+          <div class="input-group input-group-sm">
+            <span class="input-group-text"><i class="bi bi-key me-1"></i> API Key / Token</span>
+            <input type="password" id="apiKey" class="form-control" value="I94J7bDzgn3ccooY7jtH17Kb5viaE1D9">
+            <button class="btn btn-outline-secondary" type="button" id="btnToggleKey"><i class="bi bi-eye"></i></button>
+          </div>
+        </div>
+        <div class="col-md-2 text-end">
+          <button class="btn btn-sm btn-outline-info w-100" id="btnTestHealth"><i class="bi bi-heart-pulse me-1"></i> Checar API</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Navegação por Abas -->
+  <ul class="nav nav-pills mb-3 gap-2" id="mainTabs" role="tablist">
+    <li class="nav-item">
+      <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#tab-search"><i class="bi bi-search me-1"></i> Buscar Títulos</button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-streamings"><i class="bi bi-tv me-1"></i> Por Streaming</button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-special"><i class="bi bi-collection-play me-1"></i> Doramas & Animação</button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-v3"><i class="bi bi-code-slash me-1"></i> Emulação TMDb /3</button>
+    </li>
+    <li class="nav-item">
+      <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-import"><i class="bi bi-cloud-arrow-down me-1"></i> Ingestão & Sync</button>
+    </li>
+  </ul>
+
+  <div class="tab-content" id="mainTabsContent">
+    <!-- ABA 1: BUSCA -->
+    <div class="tab-pane fade show active" id="tab-search">
+      <div class="card p-3 mb-3">
+        <form id="searchForm" class="row g-2">
+          <div class="col-md-5">
+            <div class="input-group">
+              <span class="input-group-text"><i class="bi bi-search"></i></span>
+              <input type="text" id="searchQuery" class="form-control" placeholder="Digite o nome do filme ou série..." required>
+            </div>
+          </div>
+          <div class="col-md-2">
+            <select id="searchType" class="form-select">
+              <option value="">Todos os Tipos</option>
+              <option value="movie">Filmes</option>
+              <option value="tv">Séries</option>
+            </select>
+          </div>
+          <div class="col-md-2">
+            <input type="number" id="searchYear" class="form-control" placeholder="Ano (ex: 2024)">
+          </div>
+          <div class="col-md-3">
+            <button type="submit" class="btn btn-primary w-100"><i class="bi bi-search me-1"></i> Pesquisar</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ABA 2: STREAMINGS -->
+    <div class="tab-pane fade" id="tab-streamings">
+      <div class="card p-3 mb-3">
+        <h6 class="text-secondary text-uppercase fw-bold mb-2">Filtrar por Plataforma de Streaming (Brasil)</h6>
+        <div class="d-flex flex-wrap gap-2 mb-3">
+          <button class="btn btn-outline-danger streaming-btn" data-provider="netflix"><i class="bi bi-play-circle-fill me-1"></i> Netflix</button>
+          <button class="btn btn-outline-primary streaming-btn" data-provider="max"><i class="bi bi-badge-hd-fill me-1"></i> Max / HBO</button>
+          <button class="btn btn-outline-info streaming-btn" data-provider="prime"><i class="bi bi-bag-check-fill me-1"></i> Prime Video</button>
+          <button class="btn btn-outline-light streaming-btn" data-provider="disney"><i class="bi bi-stars me-1"></i> Disney+</button>
+          <button class="btn btn-outline-primary streaming-btn" data-provider="paramount"><i class="bi bi-mountain me-1"></i> Paramount+</button>
+          <button class="btn btn-outline-secondary streaming-btn" data-provider="apple"><i class="bi bi-apple me-1"></i> Apple TV+</button>
+          <button class="btn btn-outline-warning streaming-btn" data-provider="globoplay"><i class="bi bi-broadcast me-1"></i> Globoplay</button>
+        </div>
+        <div class="row g-2 align-items-center">
+          <div class="col-auto">
+            <label class="form-label mb-0 small">Tipo:</label>
+          </div>
+          <div class="col-auto">
+            <select id="streamingMediaType" class="form-select form-select-sm">
+              <option value="tv">Séries</option>
+              <option value="movie">Filmes</option>
+            </select>
+          </div>
+          <div class="col-auto">
+            <label class="form-label mb-0 small">Páginas:</label>
+          </div>
+          <div class="col-auto">
+            <input type="number" id="streamingPages" class="form-control form-select-sm" value="1" min="1" max="5" style="width: 70px;">
+          </div>
+          <div class="col-auto">
+            <button class="btn btn-sm btn-primary" id="btnRunStreaming"><i class="bi bi-arrow-clockwise me-1"></i> Importar/Consultar Catálogo</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ABA 3: ESPECIAIS (DORAMAS & DESENHOS) -->
+    <div class="tab-pane fade" id="tab-special">
+      <div class="card p-3 mb-3">
+        <h6 class="text-secondary text-uppercase fw-bold mb-2">Coleções Especiais</h6>
+        <div class="d-flex flex-wrap gap-2">
+          <button class="btn btn-outline-warning special-btn" data-category="dorama" data-type="tv"><i class="bi bi-heart-fill me-1 text-danger"></i> Doramas (K-Drama Coreano)</button>
+          <button class="btn btn-outline-info special-btn" data-category="anime" data-type="tv"><i class="bi bi-fire me-1 text-warning"></i> Animes Japoneses</button>
+          <button class="btn btn-outline-success special-btn" data-category="desenhos" data-type="tv"><i class="bi bi-palette me-1"></i> Desenhos & Séries Animadas</button>
+          <button class="btn btn-outline-primary special-btn" data-category="desenhos" data-type="movie"><i class="bi bi-film me-1"></i> Longas de Animação (Filmes)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ABA 4: EMULAÇÃO TMDB V3 -->
+    <div class="tab-pane fade" id="tab-v3">
+      <div class="card p-3 mb-3">
+        <h6 class="text-secondary text-uppercase fw-bold mb-2">Testar Endpoints Nativos TMDb v3 (/3/...)</h6>
+        <div class="row g-2 mb-2">
+          <div class="col-md-3">
+            <select id="v3Endpoint" class="form-select">
+              <option value="/3/search/movie">GET /3/search/movie</option>
+              <option value="/3/search/tv">GET /3/search/tv</option>
+              <option value="/3/movie/">GET /3/movie/{id}</option>
+              <option value="/3/tv/">GET /3/tv/{id}</option>
+              <option value="/3/genre/movie/list">GET /3/genre/movie/list</option>
+              <option value="/3/genre/tv/list">GET /3/genre/tv/list</option>
+              <option value="/3/configuration">GET /3/configuration</option>
+            </select>
+          </div>
+          <div class="col-md-7">
+            <input type="text" id="v3Param" class="form-control" placeholder="Parâmetro ou ID (ex: Batman ou 550)">
+          </div>
+          <div class="col-md-2">
+            <button class="btn btn-info w-100" id="btnRunV3"><i class="bi bi-play-fill me-1"></i> Executar</button>
+          </div>
+        </div>
+        <small class="text-secondary">O KorpDB atende em cache local se disponível, ou busca no upstream oficial do TMDb de forma transparente caso ainda não exista.</small>
+      </div>
+    </div>
+
+    <!-- ABA 5: INGESTÃO -->
+    <div class="tab-pane fade" id="tab-import">
+      <div class="card p-3 mb-3">
+        <h6 class="text-secondary text-uppercase fw-bold mb-2">Ingestão Sob Demanda (OMDb / TMDb)</h6>
+        <div class="row g-2 align-items-center">
+          <div class="col-md-3">
+            <input type="text" id="importImdbId" class="form-control" placeholder="IMDb ID (ex: tt0816692)">
+          </div>
+          <div class="col-md-3">
+            <button class="btn btn-outline-warning w-100" id="btnImportOmdb"><i class="bi bi-box-arrow-in-down me-1"></i> Ingerir via OMDb</button>
+          </div>
+          <div class="col-md-3">
+            <input type="number" id="importTmdbId" class="form-control" placeholder="TMDb ID (ex: 157336)">
+          </div>
+          <div class="col-md-3">
+            <button class="btn btn-outline-primary w-100" id="btnImportTmdb"><i class="bi bi-box-arrow-in-down me-1"></i> Ingerir via TMDb</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Barra de Informação de Requisição -->
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+      <span class="text-secondary small" id="reqInfo">Aguardando consulta...</span>
+    </div>
+    <div class="btn-group btn-group-sm">
+      <button class="btn btn-outline-secondary active" id="btnViewCards"><i class="bi bi-grid-fill me-1"></i> Cards</button>
+      <button class="btn btn-outline-secondary" id="btnViewJson"><i class="bi bi-code me-1"></i> JSON Puro</button>
+    </div>
+  </div>
+
+  <!-- Área de Resultados: Cards -->
+  <div id="cardsContainer" class="row row-cols-2 row-cols-sm-3 row-cols-md-4 row-cols-lg-6 g-3"></div>
+
+  <!-- Área de Resultados: JSON -->
+  <div id="jsonContainer" class="d-none">
+    <pre id="jsonOutput">{ "info": "Faça uma pesquisa para ver os dados brutos." }</pre>
+  </div>
+</div>
+
+<!-- Modal Detalhes -->
+<div class="modal fade" id="detailModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="modalTitle">Detalhes do Título</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body" id="modalBody">
+        <pre id="modalJson"></pre>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+  const defaultBase = window.location.origin.includes('http') ? window.location.origin : 'https://tmdb.kabaweb.in';
+  const apiBaseInput = document.getElementById('apiBase');
+  const apiKeyInput = document.getElementById('apiKey');
+  const statusBadge = document.getElementById('statusBadge');
+  const reqInfo = document.getElementById('reqInfo');
+  const cardsContainer = document.getElementById('cardsContainer');
+  const jsonContainer = document.getElementById('jsonContainer');
+  const jsonOutput = document.getElementById('jsonOutput');
+  const modalJson = document.getElementById('modalJson');
+  const modalTitle = document.getElementById('modalTitle');
+  const detailModal = new bootstrap.Modal(document.getElementById('detailModal'));
+
+  // Carregar preferências salvas
+  apiBaseInput.value = localStorage.getItem('korpdb_base') || defaultBase;
+  if (localStorage.getItem('korpdb_key')) {
+    apiKeyInput.value = localStorage.getItem('korpdb_key');
+  }
+
+  apiBaseInput.addEventListener('change', () => localStorage.setItem('korpdb_base', apiBaseInput.value.trim()));
+  apiKeyInput.addEventListener('change', () => localStorage.setItem('korpdb_key', apiKeyInput.value.trim()));
+
+  document.getElementById('btnToggleKey').addEventListener('click', () => {
+    apiKeyInput.type = apiKeyInput.type === 'password' ? 'text' : 'password';
+  });
+
+  // Alternar visualização Cards vs JSON
+  document.getElementById('btnViewCards').addEventListener('click', function() {
+    this.classList.add('active');
+    document.getElementById('btnViewJson').classList.remove('active');
+    cardsContainer.classList.remove('d-none');
+    jsonContainer.classList.add('d-none');
+  });
+
+  document.getElementById('btnViewJson').addEventListener('click', function() {
+    this.classList.add('active');
+    document.getElementById('btnViewCards').classList.remove('active');
+    jsonContainer.classList.remove('d-none');
+    cardsContainer.classList.add('d-none');
+  });
+
+  // Função central de requisição
+  async function apiFetch(endpoint, options = {}) {
+    const base = apiBaseInput.value.replace(/\/+$/, '');
+    const key = apiKeyInput.value.trim();
+    const url = new URL(endpoint.startsWith('http') ? endpoint : base + endpoint);
+
+    const headers = {
+      'Accept': 'application/json',
+      ...(options.headers || {})
+    };
+    if (key) {
+      headers['X-API-Key'] = key;
+    }
+
+    const start = performance.now();
+    statusBadge.className = 'badge text-bg-warning';
+    statusBadge.textContent = 'Carregando...';
+    reqInfo.innerHTML = `<code>${options.method || 'GET'} ${url.pathname + url.search}</code>`;
+
+    try {
+      const res = await fetch(url.toString(), { ...options, headers });
+      const elapsed = Math.round(performance.now() - start);
+      const data = await res.json().catch(() => null);
+
+      if (!res.ok) {
+        statusBadge.className = 'badge text-bg-danger';
+        statusBadge.textContent = `Erro ${res.status}`;
+        throw new Error((data && data.error) || `HTTP ${res.status}`);
+      }
+
+      statusBadge.className = 'badge text-bg-success';
+      statusBadge.textContent = `${elapsed}ms (HTTP ${res.status})`;
+      jsonOutput.textContent = JSON.stringify(data, null, 2);
+      return data;
+    } catch (err) {
+      statusBadge.className = 'badge text-bg-danger';
+      statusBadge.textContent = 'Falha';
+      reqInfo.innerHTML += ` - <span class="text-danger fw-bold">${err.message}</span>`;
+      jsonOutput.textContent = JSON.stringify({ error: err.message }, null, 2);
+      throw err;
+    }
+  }
+
+  // Renderizar cards
+  function renderCards(items) {
+    cardsContainer.innerHTML = '';
+    if (!items || items.length === 0) {
+      cardsContainer.innerHTML = '<div class="col-12 py-5 text-center text-secondary">Nenhum título retornado para este filtro.</div>';
+      return;
+    }
+
+    items.forEach(item => {
+      const title = item.title || item.name || item.original_title || 'Sem título';
+      const year = (item.release_date || item.first_air_date || '').substring(0, 4) || '—';
+      const rating = item.vote_average ? Number(item.vote_average).toFixed(1) : '—';
+      const type = item.type || (item.first_air_date ? 'Série' : 'Filme');
+      let poster = item.poster_path;
+      if (poster && !poster.startsWith('http')) {
+        poster = 'https://image.tmdb.org/t/p/w342' + poster;
+      }
+      if (!poster) {
+        poster = 'https://via.placeholder.com/342x513/1e293b/64748b?text=Sem+Poster';
+      }
+
+      const col = document.createElement('div');
+      col.className = 'col';
+      col.innerHTML = `
+        <div class="card h-100 shadow-sm border-0 position-relative">
+          <img src="${poster}" class="poster-img" alt="${title}" loading="lazy">
+          <div class="card-body p-2 d-flex flex-column justify-content-between">
+            <div>
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="badge bg-secondary-subtle text-light small">${type}</span>
+                <span class="badge text-bg-warning badge-rating"><i class="bi bi-star-fill text-dark me-1"></i>${rating}</span>
+              </div>
+              <h6 class="card-title text-truncate mb-1" title="${title}">${title}</h6>
+              <div class="text-secondary small mb-2">${year}</div>
+            </div>
+            <button class="btn btn-sm btn-outline-primary w-100 btn-detail mt-1">Ver Detalhes</button>
+          </div>
+        </div>
+      `;
+
+      col.querySelector('.btn-detail').addEventListener('click', () => {
+        modalTitle.textContent = title;
+        modalJson.textContent = JSON.stringify(item, null, 2);
+        detailModal.show();
+      });
+
+      cardsContainer.appendChild(col);
+    });
+  }
+
+  // Checar API
+  document.getElementById('btnTestHealth').addEventListener('click', async () => {
+    try {
+      const data = await apiFetch('/health');
+      alert(`API Online: ${JSON.stringify(data)}`);
+    } catch (e) {
+      alert(`Falha na conexão: ${e.message}`);
+    }
+  });
+
+  // Busca Geral KorpDB
+  document.getElementById('searchForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const query = document.getElementById('searchQuery').value.trim();
+    const type = document.getElementById('searchType').value;
+    const year = document.getElementById('searchYear').value;
+
+    let path = `/api/v1/titles?q=${encodeURIComponent(query)}`;
+    if (type) path += `&type=${type}`;
+    if (year) path += `&year=${year}`;
+
+    try {
+      const data = await apiFetch(path);
+      const items = Array.isArray(data) ? data : (data.results || data.data || []);
+      renderCards(items);
+    } catch (e) {}
+  });
+
+  // Streamings
+  let currentStreaming = 'netflix';
+  document.querySelectorAll('.streaming-btn').forEach(btn => {
+    btn.addEventListener('click', function() {
+      document.querySelectorAll('.streaming-btn').forEach(b => b.classList.remove('active'));
+      this.classList.add('active');
+      currentStreaming = this.dataset.provider;
+      runDiscoverStreaming();
+    });
+  });
+
+  document.getElementById('btnRunStreaming').addEventListener('click', () => runDiscoverStreaming());
+
+  async function runDiscoverStreaming() {
+    const type = document.getElementById('streamingMediaType').value;
+    const pages = document.getElementById('streamingPages').value || 1;
+    const path = `/api/v1/providers/tmdb/discover?provider=${currentStreaming}&type=${type}&pages=${pages}`;
+    try {
+      const data = await apiFetch(path, { method: 'POST' });
+      // Após importar ou descobrir, carrega títulos recentes
+      const list = await apiFetch(`/api/v1/titles?type=${type}&limit=24`);
+      renderCards(Array.isArray(list) ? list : (list.results || []));
+    } catch (e) {}
+  }
+
+  // Especiais (Doramas & Desenhos)
+  document.querySelectorAll('.special-btn').forEach(btn => {
+    btn.addEventListener('click', async function() {
+      const cat = this.dataset.category;
+      const type = this.dataset.type;
+      const path = `/api/v1/providers/tmdb/discover?category=${cat}&type=${type}&pages=1`;
+      try {
+        await apiFetch(path, { method: 'POST' });
+        const list = await apiFetch(`/api/v1/titles?type=${type}&limit=24`);
+        renderCards(Array.isArray(list) ? list : (list.results || []));
+      } catch (e) {}
+    });
+  });
+
+  // TMDb v3 Emulation
+  document.getElementById('btnRunV3').addEventListener('click', async () => {
+    const endpoint = document.getElementById('v3Endpoint').value;
+    const param = document.getElementById('v3Param').value.trim();
+    let url = endpoint;
+
+    if (endpoint.includes('search')) {
+      url += `?query=${encodeURIComponent(param || 'Batman')}`;
+    } else if (endpoint.endsWith('/')) {
+      url += (param || '550');
+    }
+
+    try {
+      const data = await apiFetch(url);
+      const items = data.results || (data.id ? [data] : []);
+      renderCards(items);
+    } catch (e) {}
+  });
+
+  // Ingestão OMDb
+  document.getElementById('btnImportOmdb').addEventListener('click', async () => {
+    const imdbId = document.getElementById('importImdbId').value.trim();
+    if (!imdbId) return alert('Informe o IMDb ID (ex: tt0816692)');
+    try {
+      const data = await apiFetch(`/api/v1/providers/omdb/${imdbId}`, { method: 'POST' });
+      alert(`Sucesso: ${data.message || 'Importado'}`);
+    } catch (e) {}
+  });
+
+  // Ingestão TMDb
+  document.getElementById('btnImportTmdb').addEventListener('click', async () => {
+    const tmdbId = document.getElementById('importTmdbId').value.trim();
+    if (!tmdbId) return alert('Informe o TMDb ID (ex: 157336)');
+    try {
+      const data = await apiFetch(`/api/v1/providers/tmdb/movie/${tmdbId}`, { method: 'POST' });
+      alert(`Sucesso: ${data.message || 'Importado'}`);
+    } catch (e) {}
+  });
+
+  // Carregar catálogo inicial
+  (async function init() {
+    try {
+      const list = await apiFetch('/api/v1/titles?limit=18');
+      renderCards(Array.isArray(list) ? list : (list.results || []));
+    } catch (e) {}
+  })();
+</script>
+</body>
+</html>

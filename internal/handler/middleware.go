@@ -5,11 +5,25 @@ import (
 	"strings"
 )
 
-// APIKeyMiddleware valida a chave de API nas requisições
+// APIKeyMiddleware valida a chave de API nas requisições e habilita CORS
 func APIKeyMiddleware(expectedKey string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Rotas públicas que não necessitam de chave
-		if r.URL.Path == "/health" || r.Method == http.MethodOptions {
+		// Headers CORS universais
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
+
+		// Preflight OPTIONS para navegadores
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		// Rotas públicas que não necessitam de chave interna:
+		// - healthcheck (/health)
+		// - interface web (/ e /test)
+		// - emulação da API TMDb v3 (/3/...)
+		if r.URL.Path == "/" || r.URL.Path == "/test" || r.URL.Path == "/health" || strings.HasPrefix(r.URL.Path, "/3/") {
 			next.ServeHTTP(w, r)
 			return
 		}

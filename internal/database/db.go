@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -42,18 +44,51 @@ func NewPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// RunMigrations executa o script SQL inicial se as tabelas ainda não existirem
+// RunMigrations executa os scripts SQL das migrations em ordem alfabética
 func RunMigrations(ctx context.Context, pool *pgxpool.Pool, migrationPath string) error {
-	data, err := os.ReadFile(migrationPath)
+	fi, err := os.Stat(migrationPath)
 	if err != nil {
-		return fmt.Errorf("falha ao ler arquivo de migration (%s): %w", migrationPath, err)
+		return fmt.Errorf("caminho de migrations inexistente (%s): %w", migrationPath, err)
 	}
 
-	_, err = pool.Exec(ctx, string(data))
-	if err != nil {
-		return fmt.Errorf("falha ao executar migration: %w", err)
+	var files []string
+	if fi.IsDir() {
+		entries, err := os.ReadDir(migrationPath)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".sql") {
+				files = append(files, filepath.Join(migrationPath, e.Name()))
+			}
+		}
+	} else {
+		// Se passou um arquivo (ex: migrations/001_initial_schema.sql), busca todos os .sql no diretório
+		dir := filepath.Dir(migrationPath)
+		entries, err := os.ReadDir(dir)
+		if err == nil {
+			for _, e := range entries {
+				if !e.IsDir() && strings.HasSuffix(e.Name(), ".sql") {
+					files = append(files, filepath.Join(dir, e.Name()))
+				}
+			}
+		}
+		if len(files) == 0 {
+			files = []string{migrationPath}
+		}
 	}
 
-	log.Println("Migrations executadas com sucesso.")
+	sort.Strings(files)
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			return fmt.Errorf("falha ao ler migration (%s): %w", f, err)
+		}
+		if _, err := pool.Exec(ctx, string(data)); err != nil {
+			return fmt.Errorf("falha ao executar migration (%s): %w", f, err)
+		}
+		log.Printf("[INFO] Migration aplicada: %s", filepath.Base(f))
+	}
+
 	return nil
 }

@@ -38,10 +38,14 @@ func (h *TitleHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/providers/tmdb/movie/{id}", h.ImportTMDbMovie)
 	mux.HandleFunc("POST /api/v1/providers/tmdb/tv/{id}", h.ImportTMDbTV)
 	mux.HandleFunc("POST /api/v1/providers/tmdb/batch", h.ImportTMDbBatch)
+	mux.HandleFunc("POST /api/v1/providers/tmdb/discover", h.DiscoverTMDb)
 	mux.HandleFunc("POST /api/v1/providers/tmdb/sync", h.SyncTMDbNew)
 	mux.HandleFunc("POST /api/v1/sync", h.SyncTMDbNew)
 	mux.HandleFunc("POST /api/v1/providers/omdb/{imdb_id}", h.ImportOMDb)
 	mux.HandleFunc("POST /api/v1/providers/imdb/{imdb_id}", h.ImportOMDb)
+
+	// Rotas da interface web interativa
+	h.RegisterWebRoutes(mux)
 }
 
 func (h *TitleHandler) HealthCheck(w http.ResponseWriter, r *http.Request) {
@@ -243,6 +247,34 @@ func (h *TitleHandler) ImportTMDbBatch(w http.ResponseWriter, r *http.Request) {
 	result, err := h.importer.ImportBatch(r.Context(), mediaType, category, pages)
 	if err != nil {
 		jsonError(w, http.StatusInternalServerError, "falha no dump em lote do TMDb: "+err.Error())
+		return
+	}
+
+	jsonResponse(w, http.StatusOK, result)
+}
+
+func (h *TitleHandler) DiscoverTMDb(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	mediaType := q.Get("type")
+	if mediaType == "" {
+		mediaType = "tv"
+	}
+
+	pages, _ := strconv.Atoi(q.Get("pages"))
+	if pages <= 0 {
+		pages = 1
+	}
+
+	options := map[string]string{
+		"provider": q.Get("provider"),
+		"category": q.Get("category"),
+		"language": q.Get("language"),
+		"genre":    q.Get("genre"),
+	}
+
+	result, err := h.importer.ImportDiscover(r.Context(), mediaType, options, pages)
+	if err != nil {
+		jsonError(w, http.StatusInternalServerError, "falha ao descobrir/importar catalogo TMDb: "+err.Error())
 		return
 	}
 

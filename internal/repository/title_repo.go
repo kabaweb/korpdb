@@ -21,10 +21,10 @@ func NewTitleRepository(db *pgxpool.Pool) *TitleRepository {
 // GetByID busca um título completo com gêneros e classificação indicativa
 func (r *TitleRepository) GetByID(ctx context.Context, idOrSlug string) (*model.Title, error) {
 	query := `
-		SELECT id, slug, type, original_title, title, tagline, overview,
+		SELECT id, slug, tmdb_id, type, original_title, title, tagline, overview,
 		       original_language, TO_CHAR(release_date, 'YYYY-MM-DD'),
 		       runtime_minutes, status, poster_path, backdrop_path,
-		       vote_average, vote_count, popularity, imdb_id,
+		       vote_average, vote_count, popularity, imdb_id, raw_data,
 		       created_at, updated_at
 		FROM titles
 		WHERE id::text = $1 OR slug = $1
@@ -35,16 +35,87 @@ func (r *TitleRepository) GetByID(ctx context.Context, idOrSlug string) (*model.
 	var releaseDate *string
 
 	err := r.db.QueryRow(ctx, query, idOrSlug).Scan(
-		&t.ID, &t.Slug, &t.Type, &t.OriginalTitle, &t.Title, &t.Tagline, &t.Overview,
+		&t.ID, &t.Slug, &t.TmdbID, &t.Type, &t.OriginalTitle, &t.Title, &t.Tagline, &t.Overview,
 		&t.OriginalLanguage, &releaseDate, &t.RuntimeMinutes, &t.Status,
 		&t.PosterPath, &t.BackdropPath, &t.VoteAverage, &t.VoteCount, &t.Popularity,
-		&t.ImdbID, &t.CreatedAt, &t.UpdatedAt,
+		&t.ImdbID, &t.RawData, &t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
 	t.ReleaseDate = releaseDate
 
+	r.loadRelations(ctx, &t)
+	return &t, nil
+}
+
+// GetByTmdbID busca um título pelo ID numérico do TMDb
+func (r *TitleRepository) GetByTmdbID(ctx context.Context, tmdbID int, mediaType ...string) (*model.Title, error) {
+	query := `
+		SELECT id, slug, tmdb_id, type, original_title, title, tagline, overview,
+		       original_language, TO_CHAR(release_date, 'YYYY-MM-DD'),
+		       runtime_minutes, status, poster_path, backdrop_path,
+		       vote_average, vote_count, popularity, imdb_id, raw_data,
+		       created_at, updated_at
+		FROM titles
+		WHERE tmdb_id = $1
+	`
+	args := []any{tmdbID}
+	if len(mediaType) > 0 && mediaType[0] != "" {
+		query += " AND type = $2"
+		args = append(args, mediaType[0])
+	}
+	query += " LIMIT 1;"
+
+	var t model.Title
+	var releaseDate *string
+
+	err := r.db.QueryRow(ctx, query, args...).Scan(
+		&t.ID, &t.Slug, &t.TmdbID, &t.Type, &t.OriginalTitle, &t.Title, &t.Tagline, &t.Overview,
+		&t.OriginalLanguage, &releaseDate, &t.RuntimeMinutes, &t.Status,
+		&t.PosterPath, &t.BackdropPath, &t.VoteAverage, &t.VoteCount, &t.Popularity,
+		&t.ImdbID, &t.RawData, &t.CreatedAt, &t.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	t.ReleaseDate = releaseDate
+
+	r.loadRelations(ctx, &t)
+	return &t, nil
+}
+
+// GetByImdbID busca um título pelo código IMDb (ex: tt0816692)
+func (r *TitleRepository) GetByImdbID(ctx context.Context, imdbID string) (*model.Title, error) {
+	query := `
+		SELECT id, slug, tmdb_id, type, original_title, title, tagline, overview,
+		       original_language, TO_CHAR(release_date, 'YYYY-MM-DD'),
+		       runtime_minutes, status, poster_path, backdrop_path,
+		       vote_average, vote_count, popularity, imdb_id, raw_data,
+		       created_at, updated_at
+		FROM titles
+		WHERE imdb_id = $1
+		LIMIT 1;
+	`
+	var t model.Title
+	var releaseDate *string
+
+	err := r.db.QueryRow(ctx, query, imdbID).Scan(
+		&t.ID, &t.Slug, &t.TmdbID, &t.Type, &t.OriginalTitle, &t.Title, &t.Tagline, &t.Overview,
+		&t.OriginalLanguage, &releaseDate, &t.RuntimeMinutes, &t.Status,
+		&t.PosterPath, &t.BackdropPath, &t.VoteAverage, &t.VoteCount, &t.Popularity,
+		&t.ImdbID, &t.RawData, &t.CreatedAt, &t.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	t.ReleaseDate = releaseDate
+
+	r.loadRelations(ctx, &t)
+	return &t, nil
+}
+
+func (r *TitleRepository) loadRelations(ctx context.Context, t *model.Title) {
 	// Carrega gêneros
 	genresQuery := `
 		SELECT g.id, g.name
@@ -53,8 +124,7 @@ func (r *TitleRepository) GetByID(ctx context.Context, idOrSlug string) (*model.
 		WHERE tg.title_id = $1
 		ORDER BY g.name ASC;
 	`
-	rows, err := r.db.Query(ctx, genresQuery, t.ID)
-	if err == nil {
+	if rows, err := r.db.Query(ctx, genresQuery, t.ID); err == nil {
 		defer rows.Close()
 		for rows.Next() {
 			var g model.Genre
@@ -71,8 +141,7 @@ func (r *TitleRepository) GetByID(ctx context.Context, idOrSlug string) (*model.
 		WHERE title_id = $1
 		ORDER BY country_code ASC;
 	`
-	rRows, err := r.db.Query(ctx, ratingsQuery, t.ID)
-	if err == nil {
+	if rRows, err := r.db.Query(ctx, ratingsQuery, t.ID); err == nil {
 		defer rRows.Close()
 		for rRows.Next() {
 			var cr model.ContentRating
@@ -81,8 +150,6 @@ func (r *TitleRepository) GetByID(ctx context.Context, idOrSlug string) (*model.
 			}
 		}
 	}
-
-	return &t, nil
 }
 
 // List retorna lista paginada e filtrada
@@ -122,7 +189,7 @@ func (r *TitleRepository) List(ctx context.Context, params model.FilterParams) (
 
 	// Consulta paginada
 	query := fmt.Sprintf(`
-		SELECT id, slug, type, original_title, title, tagline, overview,
+		SELECT id, slug, tmdb_id, type, original_title, title, tagline, overview,
 		       original_language, TO_CHAR(release_date, 'YYYY-MM-DD'),
 		       runtime_minutes, status, poster_path, backdrop_path,
 		       vote_average, vote_count, popularity, imdb_id,
@@ -146,7 +213,7 @@ func (r *TitleRepository) List(ctx context.Context, params model.FilterParams) (
 		var t model.Title
 		var releaseDate *string
 		if err := rows.Scan(
-			&t.ID, &t.Slug, &t.Type, &t.OriginalTitle, &t.Title, &t.Tagline, &t.Overview,
+			&t.ID, &t.Slug, &t.TmdbID, &t.Type, &t.OriginalTitle, &t.Title, &t.Tagline, &t.Overview,
 			&t.OriginalLanguage, &releaseDate, &t.RuntimeMinutes, &t.Status,
 			&t.PosterPath, &t.BackdropPath, &t.VoteAverage, &t.VoteCount, &t.Popularity,
 			&t.ImdbID, &t.CreatedAt, &t.UpdatedAt,
@@ -180,13 +247,16 @@ func (r *TitleRepository) Create(ctx context.Context, input model.CreateTitleInp
 	var id string
 	upsertQuery := `
 		INSERT INTO titles (
-			slug, type, original_title, title, tagline, overview,
+			slug, tmdb_id, type, original_title, title, tagline, overview,
 			original_language, release_date, runtime_minutes, status,
-			poster_path, backdrop_path, imdb_id, vote_average, vote_count, popularity
+			poster_path, backdrop_path, imdb_id, raw_data, vote_average, vote_count, popularity
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, NULLIF($8, '')::date, $9, $10, $11, $12, $13, $14, $15, $16
+			$1, $2, $3, $4, $5, $6, $7,
+			$8, NULLIF($9, '')::date, $10, $11,
+			$12, $13, $14, $15, $16, $17, $18
 		)
 		ON CONFLICT (slug) DO UPDATE SET
+			tmdb_id = COALESCE(EXCLUDED.tmdb_id, titles.tmdb_id),
 			title = EXCLUDED.title,
 			original_title = EXCLUDED.original_title,
 			tagline = EXCLUDED.tagline,
@@ -197,6 +267,7 @@ func (r *TitleRepository) Create(ctx context.Context, input model.CreateTitleInp
 			poster_path = EXCLUDED.poster_path,
 			backdrop_path = EXCLUDED.backdrop_path,
 			imdb_id = COALESCE(EXCLUDED.imdb_id, titles.imdb_id),
+			raw_data = COALESCE(EXCLUDED.raw_data, titles.raw_data),
 			vote_average = EXCLUDED.vote_average,
 			vote_count = EXCLUDED.vote_count,
 			popularity = EXCLUDED.popularity,
@@ -204,9 +275,9 @@ func (r *TitleRepository) Create(ctx context.Context, input model.CreateTitleInp
 		RETURNING id::text;
 	`
 	err = tx.QueryRow(ctx, upsertQuery,
-		input.Slug, input.Type, input.OriginalTitle, input.Title, input.Tagline, input.Overview,
+		input.Slug, input.TmdbID, input.Type, input.OriginalTitle, input.Title, input.Tagline, input.Overview,
 		input.OriginalLanguage, input.ReleaseDate, input.RuntimeMinutes, input.Status,
-		input.PosterPath, input.BackdropPath, input.ImdbID,
+		input.PosterPath, input.BackdropPath, input.ImdbID, input.RawData,
 		input.VoteAverage, input.VoteCount, input.Popularity,
 	).Scan(&id)
 	if err != nil {
@@ -248,6 +319,90 @@ func (r *TitleRepository) Create(ctx context.Context, input model.CreateTitleInp
 	}
 
 	return id, nil
+}
+
+// UpdateRawData atualiza o JSON bruto armazenado para um título
+func (r *TitleRepository) UpdateRawData(ctx context.Context, id string, rawData []byte) error {
+	_, err := r.db.Exec(ctx, `UPDATE titles SET raw_data = $1, updated_at = NOW() WHERE id::text = $2`, rawData, id)
+	return err
+}
+
+// UpdateRawDataByTmdbID atualiza o JSON bruto e dados do TMDb
+func (r *TitleRepository) UpdateRawDataByTmdbID(ctx context.Context, tmdbID int, mediaType string, rawData []byte) error {
+	query := `UPDATE titles SET raw_data = $1, updated_at = NOW() WHERE tmdb_id = $2`
+	args := []any{rawData, tmdbID}
+	if mediaType != "" {
+		query += ` AND type = $3`
+		args = append(args, mediaType)
+	}
+	_, err := r.db.Exec(ctx, query, args...)
+	return err
+}
+
+// SearchTitles busca títulos por texto com pontuação por similaridade/trigram e filtro opcional por ano e tipo
+func (r *TitleRepository) SearchTitles(ctx context.Context, queryStr string, mediaType string, year int, limit int) ([]model.Title, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+
+	whereClauses := []string{"1=1"}
+	args := []any{}
+	argIdx := 1
+
+	if mediaType != "" {
+		whereClauses = append(whereClauses, fmt.Sprintf("type = $%d", argIdx))
+		args = append(args, mediaType)
+		argIdx++
+	}
+
+	if year > 0 {
+		whereClauses = append(whereClauses, fmt.Sprintf("EXTRACT(YEAR FROM release_date) = $%d", argIdx))
+		args = append(args, year)
+		argIdx++
+	}
+
+	if queryStr != "" {
+		whereClauses = append(whereClauses, fmt.Sprintf("(title ILIKE $%d OR original_title ILIKE $%d OR slug ILIKE $%d)", argIdx, argIdx, argIdx))
+		args = append(args, "%"+queryStr+"%")
+		argIdx++
+	}
+
+	whereSQL := strings.Join(whereClauses, " AND ")
+	query := fmt.Sprintf(`
+		SELECT id, slug, tmdb_id, type, original_title, title, tagline, overview,
+		       original_language, TO_CHAR(release_date, 'YYYY-MM-DD'),
+		       runtime_minutes, status, poster_path, backdrop_path,
+		       vote_average, vote_count, popularity, imdb_id, raw_data,
+		       created_at, updated_at
+		FROM titles
+		WHERE %s
+		ORDER BY popularity DESC, release_date DESC NULLS LAST
+		LIMIT $%d;
+	`, whereSQL, argIdx)
+	args = append(args, limit)
+
+	rows, err := r.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var results []model.Title
+	for rows.Next() {
+		var t model.Title
+		var releaseDate *string
+		if err := rows.Scan(
+			&t.ID, &t.Slug, &t.TmdbID, &t.Type, &t.OriginalTitle, &t.Title, &t.Tagline, &t.Overview,
+			&t.OriginalLanguage, &releaseDate, &t.RuntimeMinutes, &t.Status,
+			&t.PosterPath, &t.BackdropPath, &t.VoteAverage, &t.VoteCount, &t.Popularity,
+			&t.ImdbID, &t.RawData, &t.CreatedAt, &t.UpdatedAt,
+		); err == nil {
+			t.ReleaseDate = releaseDate
+			results = append(results, t)
+		}
+	}
+
+	return results, nil
 }
 
 // ListGenres lista todos os gêneros disponíveis

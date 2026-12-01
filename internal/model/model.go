@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/json"
 	"time"
 )
 
@@ -15,6 +16,7 @@ const (
 type Title struct {
 	ID               string          `json:"id"`
 	Slug             string          `json:"slug"`
+	TmdbID           *int            `json:"tmdb_id,omitempty"`
 	Type             MediaType       `json:"type"`
 	OriginalTitle    string          `json:"original_title"`
 	Title            string          `json:"title"`
@@ -30,6 +32,7 @@ type Title struct {
 	VoteCount        int             `json:"vote_count"`
 	Popularity       float64         `json:"popularity"`
 	ImdbID           *string         `json:"imdb_id,omitempty"`
+	RawData          json.RawMessage `json:"raw_data,omitempty"`
 	Genres           []Genre         `json:"genres,omitempty"`
 	ContentRatings   []ContentRating `json:"content_ratings,omitempty"`
 	CreatedAt        time.Time       `json:"created_at"`
@@ -51,6 +54,7 @@ type ContentRating struct {
 // CreateTitleInput payload de criação ou importação de título
 type CreateTitleInput struct {
 	Slug             string          `json:"slug"`
+	TmdbID           *int            `json:"tmdb_id"`
 	Type             MediaType       `json:"type"`
 	OriginalTitle    string          `json:"original_title"`
 	Title            string          `json:"title"`
@@ -66,6 +70,7 @@ type CreateTitleInput struct {
 	VoteCount        int             `json:"vote_count"`
 	Popularity       float64         `json:"popularity"`
 	ImdbID           *string         `json:"imdb_id"`
+	RawData          json.RawMessage `json:"raw_data"`
 	Genres           []Genre         `json:"genres"`
 	Ratings          []ContentRating `json:"ratings"`
 }

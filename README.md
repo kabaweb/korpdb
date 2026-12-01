@@ -1,23 +1,34 @@
-# KorpDB - API de Filmes, Séries e Classificação Indicativa (Estilo TMDb / IMDb)
+# KorpDB - API de Filmes, Séries, Streaming e Classificação Indicativa (Estilo TMDb / IMDb)
 
 API REST de alta performance desenvolvida em **Go (Golang 1.22+)** e **PostgreSQL 16**, modelada com base na arquitetura de catálogo de mídia do **TMDb (The Movie Database)** e **IMDb**.
 
-Oferece um catálogo centralizado com metadados em português (pt-BR), classificações indicativas por país (Brasil, EUA), busca textual rápida por trigramas (`pg_trgm`), e ingestão/sincronização automática com provedores externos (TMDb e OMDb/IMDb).
+Oferece um catálogo centralizado com metadados em português (pt-BR), classificações indicativas por país (Brasil, EUA), busca textual rápida por trigramas (`pg_trgm`), ingestão por serviços de streaming (Netflix, Max/HBO, Prime, Paramount, Disney, etc.), doramas, desenhos e emulação transparente de endpoints da **API TMDb v3 (`/3/...`)**.
 
 ---
 
-## 1. Características Principais
+## 1. Endereços do Serviço & Console Interativo
 
-- **Auto-Seed na Inicialização:** Se o banco de dados estiver vazio, o KorpDB baixa automaticamente filmes e séries populares do TMDb em background sem travar o startup da aplicação.
-- **Catálogo Unificado:** Filmes e séries sob o mesmo modelo com suporte a temporadas, episódios, gêneros e classificação indicativa (Parental Guide).
+- **URL Pública (Produção):** `https://tmdb.kabaweb.in`
+- **URL Homelab (Rede Local):** `http://192.168.1.99:8095`
+- **Console Web de Busca e Testes:** `https://tmdb.kabaweb.in/` ou `http://localhost:8080/` (disponível também em `/test` ou abrindo `index.html`)
+- **API Key Padrão de Acesso:** `I94J7bDzgn3ccooY7jtH17Kb5viaE1D9`
+
+---
+
+## 2. Características Principais
+
+- **Console Web Integrado:** Interface gráfica Dark Theme responsiva (Bootstrap 5.3) servida diretamente pelo executável em `/` para busca de filmes, séries, doramas e streaming sem precisar de Postman ou Insomnia.
+- **Emulação TMDb v3 (`/3/...`):** Suporte drop-in para aplicativos, players (Emby, Jellyfin, Kodi, etc.) e integrações que esperam a API oficial do TMDb com cache local e proxy transparente.
+- **Catálogos por Streaming:** Ingestão e filtragem por plataformas como Netflix, Max (HBO), Prime Video, Disney+, Paramount+, Apple TV+ e Globoplay.
+- **Coleções Especiais:** Suporte pronto para **Doramas (K-Drama)**, **Desenhos / Animações** e **Animes Japoneses**.
+- **Auto-Seed na Inicialização:** Se o banco de dados estiver vazio, baixa automaticamente títulos populares do TMDb em background sem bloquear o startup.
 - **Classificação Etária Normalizada:** Censura por país (`BR`: L, 10, 12, 14, 16, 18; `US`: G, PG, PG-13, R, NC-17, TV-MA).
 - **Multi-Provedor:** Ingestão pontual ou em lote direto do TMDb e do IMDb/OMDb.
-- **Autenticação Simples:** Protegido por API Key via Header (`X-API-Key`), Bearer Token (`Authorization`) ou Query Param (`?api_key=`).
-- **Imagem Oficial Otimizada:** Publicada no GitHub Container Registry (`ghcr.io/kabaweb/korpdb:latest`) com tamanho menor que 20MB.
+- **Imagem Otimizada:** Publicada no GitHub Container Registry (`ghcr.io/kabaweb/korpdb:latest`) com tamanho menor que 20MB.
 
 ---
 
-## 2. Autenticação e Segurança
+## 3. Autenticação e Segurança
 
 Todas as rotas sob o prefixo `/api/v1/` exigem autenticação caso a variável `API_KEY` esteja configurada no servidor. A rota `/health` é pública para probes do Docker, Kubernetes e Portainer.
 
@@ -255,9 +266,60 @@ Sincroniza automaticamente lançamentos e novidades recentes de filmes e séries
 #### `POST /api/v1/providers/omdb/{imdb_id}` (ou `/imdb/{imdb_id}`)
 Importa ou enriquece um título informando o ID do IMDb (ex: `tt0816692`).
 
+#### `POST /api/v1/providers/tmdb/discover`
+Importa títulos do TMDb por catálogo de streaming, doramas, desenhos ou animes usando a poderosa API Discover do TMDb (com região Brasil `BR` pré-configurada).
+
+- **Query Parameters:**
+  - `type` *(opcional, padrão `tv`)*: `tv` (séries) ou `movie` (filmes).
+  - `provider` *(opcional)*: Nome ou ID numérico da plataforma de streaming:
+    - `netflix` (ID 8)
+    - `max` ou `hbo` (ID 1899)
+    - `prime` (ID 119)
+    - `disney` (ID 337)
+    - `paramount` (ID 531)
+    - `apple` (ID 350)
+    - `globoplay` (ID 307)
+    - `crunchyroll` (ID 283)
+  - `category` *(opcional)*: Coleção predefinida:
+    - `dorama` ou `kdrama`: Séries coreanas (K-Drama)
+    - `anime`: Animação japonesa
+    - `desenhos` ou `animation`: Filmes ou séries animadas
+  - `pages` *(inteiro, padrão `1`, máx `10`)*: Quantidade de páginas a consultar e ingerir.
+
+- **Exemplo de Resposta (`200 OK`):**
+  ```json
+  {
+    "media_type": "tv",
+    "provider": "netflix",
+    "category": "",
+    "pages": 1,
+    "imported": 20,
+    "errors": 0,
+    "sample_ids": [66732, 93405, 119051]
+  }
+  ```
+
 ---
 
-## 4. Guia de Integração para Aplicações Externas
+### 3.4. Emulação da API TMDb v3 (`/3/...`)
+
+O KorpDB atua como um servidor substituto (drop-in replacement) da API oficial do TMDb v3. As rotas sob `/3/` respondem com o mesmo formato JSON que bibliotecas e players esperam:
+
+| Endpoint KorpDB | Descrição |
+|---|---|
+| `GET /3/search/movie?query=...` | Busca de filmes (tenta banco local; se vazio, busca no TMDb oficial) |
+| `GET /3/search/tv?query=...` | Busca de séries (tenta banco local; se vazio, busca no TMDb oficial) |
+| `GET /3/movie/{id}` | Detalhes do filme (com créditos, vídeos e certificações etárias) |
+| `GET /3/tv/{id}` | Detalhes da série (com créditos, vídeos e certificações etárias) |
+| `GET /3/genre/movie/list` | Lista de gêneros de filmes do TMDb |
+| `GET /3/genre/tv/list` | Lista de gêneros de séries do TMDb |
+| `GET /3/configuration` | Configuração de URLs e tamanhos de imagens (`image.tmdb.org`) |
+| `GET /3/find/{external_id}` | Busca por ID externo do IMDb |
+| `GET /3/{any...}` | Proxy transparente para a API oficial do TMDb com caching sob demanda |
+
+---
+
+### 3.5. Guia de Integração para Aplicações Externas
 
 ### 4.1. Exemplos com cURL
 

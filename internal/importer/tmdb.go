@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"korpdb/internal/model"
 	"korpdb/internal/repository"
 	"net/http"
@@ -116,13 +117,13 @@ type omdbResponse struct {
 	Error      string `json:"Error"`
 }
 
-// ImportMovie importa um filme do TMDb
+// ImportMovie importa um filme do TMDb com detalhes, elenco, vídeos e classificação indicativa
 func (imp *TMDbImporter) ImportMovie(ctx context.Context, tmdbID int) (string, error) {
 	if imp.tmdbApiKey == "" {
 		return "", fmt.Errorf("TMDB_API_KEY nao configurada")
 	}
 
-	endpoint := fmt.Sprintf("https://api.themoviedb.org/3/movie/%d?api_key=%s&language=pt-BR&append_to_response=release_dates", tmdbID, imp.tmdbApiKey)
+	endpoint := fmt.Sprintf("https://api.themoviedb.org/3/movie/%d?api_key=%s&language=pt-BR&append_to_response=release_dates,videos,credits", tmdbID, imp.tmdbApiKey)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -139,8 +140,13 @@ func (imp *TMDbImporter) ImportMovie(ctx context.Context, tmdbID int) (string, e
 		return "", fmt.Errorf("TMDb retornou status %d", resp.StatusCode)
 	}
 
+	rawBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("falha ao ler resposta do TMDb: %w", err)
+	}
+
 	var data tmdbMovieResponse
-	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
+	if err := json.Unmarshal(rawBytes, &data); err != nil {
 		return "", fmt.Errorf("falha ao decodificar JSON do TMDb: %w", err)
 	}
 
@@ -183,6 +189,7 @@ func (imp *TMDbImporter) ImportMovie(ctx context.Context, tmdbID int) (string, e
 
 	input := model.CreateTitleInput{
 		Slug:             slug,
+		TmdbID:           &tmdbID,
 		Type:             model.MediaTypeMovie,
 		OriginalTitle:    data.OriginalTitle,
 		Title:            data.Title,
@@ -198,6 +205,7 @@ func (imp *TMDbImporter) ImportMovie(ctx context.Context, tmdbID int) (string, e
 		VoteCount:        data.VoteCount,
 		Popularity:       data.Popularity,
 		ImdbID:           imdbPtr,
+		RawData:          rawBytes,
 		Genres:           genres,
 		Ratings:          ratings,
 	}
@@ -205,13 +213,13 @@ func (imp *TMDbImporter) ImportMovie(ctx context.Context, tmdbID int) (string, e
 	return imp.repo.Create(ctx, input)
 }
 
-// ImportTV importa uma série do TMDb
+// ImportTV importa uma série do TMDb com detalhes, elenco, vídeos e classificação indicativa
 func (imp *TMDbImporter) ImportTV(ctx context.Context, tmdbID int) (string, error) {
 	if imp.tmdbApiKey == "" {
 		return "", fmt.Errorf("TMDB_API_KEY nao configurada")
 	}
 
-	endpoint := fmt.Sprintf("https://api.themoviedb.org/3/tv/%d?api_key=%s&language=pt-BR&append_to_response=content_ratings", tmdbID, imp.tmdbApiKey)
+	endpoint := fmt.Sprintf("https://api.themoviedb.org/3/tv/%d?api_key=%s&language=pt-BR&append_to_response=content_ratings,videos,credits", tmdbID, imp.tmdbApiKey)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -228,8 +236,13 @@ func (imp *TMDbImporter) ImportTV(ctx context.Context, tmdbID int) (string, erro
 		return "", fmt.Errorf("TMDb retornou status %d", resp.StatusCode)
 	}
 
+	rawBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("falha ao ler resposta do TMDb: %w", err)
+	}
+
 	var data tmdbTVResponse
-	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
+	if err := json.Unmarshal(rawBytes, &data); err != nil {
 		return "", fmt.Errorf("falha ao decodificar JSON do TMDb: %w", err)
 	}
 
@@ -262,6 +275,7 @@ func (imp *TMDbImporter) ImportTV(ctx context.Context, tmdbID int) (string, erro
 
 	input := model.CreateTitleInput{
 		Slug:             slug,
+		TmdbID:           &tmdbID,
 		Type:             model.MediaTypeTV,
 		OriginalTitle:    data.OriginalName,
 		Title:            data.Name,
@@ -276,11 +290,82 @@ func (imp *TMDbImporter) ImportTV(ctx context.Context, tmdbID int) (string, erro
 		VoteAverage:      data.VoteAverage,
 		VoteCount:        data.VoteCount,
 		Popularity:       data.Popularity,
+		RawData:          rawBytes,
 		Genres:           genres,
 		Ratings:          ratings,
 	}
 
 	return imp.repo.Create(ctx, input)
+}
+
+// EnsureMovie retorna o título em cache local ou importa do TMDb upstream sob demanda
+func (imp *TMDbImporter) EnsureMovie(ctx context.Context, tmdbID int) (*model.Title, error) {
+	t, err := imp.repo.GetByTmdbID(ctx, tmdbID, string(model.MediaTypeMovie))
+	if err == nil && t != nil && len(t.RawData) > 0 {
+		return t, nil
+	}
+
+	// Se não existe ou não tem raw_data, importa do TMDb
+	if _, impErr := imp.ImportMovie(ctx, tmdbID); impErr != nil {
+		if t != nil {
+			return t, nil // Retorna o que tem se a importação upstream falhar
+		}
+		return nil, impErr
+	}
+
+	return imp.repo.GetByTmdbID(ctx, tmdbID, string(model.MediaTypeMovie))
+}
+
+// EnsureTV retorna a série em cache local ou importa do TMDb upstream sob demanda
+func (imp *TMDbImporter) EnsureTV(ctx context.Context, tmdbID int) (*model.Title, error) {
+	t, err := imp.repo.GetByTmdbID(ctx, tmdbID, string(model.MediaTypeTV))
+	if err == nil && t != nil && len(t.RawData) > 0 {
+		return t, nil
+	}
+
+	// Se não existe ou não tem raw_data, importa do TMDb
+	if _, impErr := imp.ImportTV(ctx, tmdbID); impErr != nil {
+		if t != nil {
+			return t, nil // Retorna o que tem se a importação upstream falhar
+		}
+		return nil, impErr
+	}
+
+	return imp.repo.GetByTmdbID(ctx, tmdbID, string(model.MediaTypeTV))
+}
+
+// FetchRaw realiza proxy transparente para qualquer endpoint da API TMDb oficial
+func (imp *TMDbImporter) FetchRaw(ctx context.Context, path string, query url.Values) ([]byte, int, error) {
+	if imp.tmdbApiKey == "" {
+		return nil, http.StatusServiceUnavailable, fmt.Errorf("TMDB_API_KEY nao configurada")
+	}
+
+	q := make(url.Values)
+	for k, v := range query {
+		q[k] = v
+	}
+	q.Set("api_key", imp.tmdbApiKey)
+
+	cleanPath := strings.TrimPrefix(path, "/")
+	endpoint := fmt.Sprintf("https://api.themoviedb.org/%s?%s", cleanPath, q.Encode())
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, http.StatusInternalServerError, err
+	}
+
+	resp, err := imp.client.Do(req)
+	if err != nil {
+		return nil, http.StatusBadGateway, fmt.Errorf("falha ao conectar no TMDb oficial: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, http.StatusInternalServerError, fmt.Errorf("falha ao ler resposta do TMDb: %w", err)
+	}
+
+	return body, resp.StatusCode, nil
 }
 
 // ImportBatch executa dump em lote do TMDb (filmes ou séries populares / melhores avaliados)
@@ -475,6 +560,138 @@ func (imp *TMDbImporter) ImportOMDb(ctx context.Context, imdbID string) (string,
 	}
 
 	return imp.repo.Create(ctx, input)
+}
+
+// ProviderToID mapeia nomes de plataformas de streaming para os IDs oficiais do TMDb no Brasil (watch_region=BR)
+var ProviderToID = map[string]int{
+	"netflix":    8,
+	"hbo":        1899,
+	"max":        1899,
+	"disney":     337,
+	"prime":      119,
+	"paramount":  531,
+	"apple":      350,
+	"globoplay":  307,
+	"crunchyroll": 283,
+}
+
+// ImportDiscover importa títulos usando os filtros flexíveis do TMDb Discover (streaming, doramas, desenhos, animes)
+func (imp *TMDbImporter) ImportDiscover(ctx context.Context, mediaType string, options map[string]string, pages int) (map[string]any, error) {
+	if pages < 1 {
+		pages = 1
+	}
+	if pages > 10 {
+		pages = 10
+	}
+	if mediaType != "tv" && mediaType != "movie" {
+		mediaType = "tv"
+	}
+
+	q := make(url.Values)
+	q.Set("api_key", imp.tmdbApiKey)
+	q.Set("language", "pt-BR")
+	q.Set("watch_region", "BR")
+	q.Set("sort_by", "popularity.desc")
+
+	// Provedor de streaming (Netflix, Max/HBO, Disney+, Paramount+, Prime, etc.)
+	if provStr, ok := options["provider"]; ok && provStr != "" {
+		provKey := strings.ToLower(strings.TrimSpace(provStr))
+		if id, found := ProviderToID[provKey]; found {
+			q.Set("with_watch_providers", strconv.Itoa(id))
+		} else if num, err := strconv.Atoi(provKey); err == nil {
+			q.Set("with_watch_providers", strconv.Itoa(num))
+		}
+	}
+
+	// Categoria pré-definida: dorama, animation/desenho, anime
+	category := strings.ToLower(strings.TrimSpace(options["category"]))
+	switch category {
+	case "dorama", "kdrama":
+		mediaType = "tv"
+		q.Set("with_original_language", "ko")
+		q.Set("without_genres", "16") // sem desenhos
+	case "anime":
+		q.Set("with_genres", "16")
+		q.Set("with_original_language", "ja")
+	case "animation", "desenho", "desenhos":
+		q.Set("with_genres", "16")
+	}
+
+	// Idioma e gênero manuais caso informados
+	if lang, ok := options["language"]; ok && lang != "" {
+		q.Set("with_original_language", lang)
+	}
+	if genre, ok := options["genre"]; ok && genre != "" {
+		q.Set("with_genres", genre)
+	}
+
+	var (
+		mu           sync.Mutex
+		wg           sync.WaitGroup
+		successCount int
+		errorCount   int
+		importedIDs  []int
+	)
+
+	sem := make(chan struct{}, 5)
+
+	for p := 1; p <= pages; p++ {
+		q.Set("page", strconv.Itoa(p))
+		urlStr := fmt.Sprintf("https://api.themoviedb.org/3/discover/%s?%s", mediaType, q.Encode())
+
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, urlStr, nil)
+		if err != nil {
+			return nil, err
+		}
+
+		resp, err := imp.client.Do(req)
+		if err != nil {
+			mu.Lock()
+			errorCount++
+			mu.Unlock()
+			continue
+		}
+
+		var pageData tmdbPagedResponse
+		_ = json.NewDecoder(resp.Body).Decode(&pageData)
+		resp.Body.Close()
+
+		for _, item := range pageData.Results {
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(itemID int) {
+				defer wg.Done()
+				defer func() { <-sem }()
+
+				var err error
+				if mediaType == "tv" {
+					_, err = imp.ImportTV(ctx, itemID)
+				} else {
+					_, err = imp.ImportMovie(ctx, itemID)
+				}
+
+				mu.Lock()
+				if err != nil {
+					errorCount++
+				} else {
+					successCount++
+					importedIDs = append(importedIDs, itemID)
+				}
+				mu.Unlock()
+			}(item.ID)
+		}
+	}
+	wg.Wait()
+
+	return map[string]any{
+		"media_type": mediaType,
+		"category":   category,
+		"provider":   options["provider"],
+		"pages":      pages,
+		"imported":   successCount,
+		"errors":     errorCount,
+		"sample_ids": importedIDs,
+	}, nil
 }
 
 var nonAlphaRegex = regexp.MustCompile(`[^a-z0-9\-]+`)
