@@ -485,6 +485,20 @@ func (imp *TMDbImporter) SyncNewTitles(ctx context.Context, pages int) (map[stri
 		details[key] = res
 	}
 
+	// Doramas não possuem uma lista própria nos dumps diários; busque-os explicitamente.
+	doramaRes, err := imp.ImportDiscover(ctx, "tv", map[string]string{"category": "dorama"}, pages)
+	if err != nil {
+		details["tv_dorama"] = map[string]any{"error": err.Error()}
+	} else {
+		if n, ok := doramaRes["imported"].(int); ok {
+			totalImported += n
+		}
+		if e, ok := doramaRes["errors"].(int); ok {
+			totalErrors += e
+		}
+		details["tv_dorama"] = doramaRes
+	}
+
 	return map[string]any{
 		"total_imported": totalImported,
 		"total_errors":   totalErrors,
