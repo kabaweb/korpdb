@@ -23,7 +23,7 @@ func APIKeyMiddleware(expectedKey string, next http.Handler) http.Handler {
 		// - healthcheck (/health)
 		// - interface web (/ e /test)
 		// - emulação da API TMDb v3 (/3/...)
-		if r.URL.Path == "/" || r.URL.Path == "/test" || r.URL.Path == "/health" || strings.HasPrefix(r.URL.Path, "/3/") {
+		if r.URL.Path == "/" || r.URL.Path == "/test" || r.URL.Path == "/docs" || r.URL.Path == "/health" || strings.HasPrefix(r.URL.Path, "/3/") {
 			next.ServeHTTP(w, r)
 			return
 		}

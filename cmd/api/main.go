@@ -66,6 +66,7 @@ func main() {
 	mux := http.NewServeMux()
 	titleHandler.RegisterRoutes(mux)
 	tmdbHandler.RegisterRoutes(mux)
+	handler.RegisterDocsRoute(mux)
 
 	// Middleware de proteção por API Key (rotas /api/v1/...)
 	authedHandler := handler.APIKeyMiddleware(serverApiKey, mux)

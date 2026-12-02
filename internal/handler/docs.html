@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KorpDB — Documentação da API</title>
+  <style>body{font:16px system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem;line-height:1.5;color:#222}h1,h2{color:#183b56}code,pre{background:#f1f3f5;border-radius:4px}code{padding:.15rem .3rem}pre{padding:1rem;overflow:auto}.note{border-left:4px solid #0d6efd;padding:.5rem 1rem;background:#eef6ff}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:.45rem;text-align:left}th{background:#f5f5f5}</style>
+</head>
+<body>
+<h1>KorpDB API</h1>
+<p>Catálogo de filmes, séries, doramas e metadados.</p>
+<div class="note">Base URL: <code>/api/v1</code>. Envie <code>X-API-Key: SUA_CHAVE</code> nas rotas protegidas. Não coloque a chave em URLs.</div>
+<h2>Saúde</h2><p><code>GET /health</code> — público.</p>
+<h2>Catálogo</h2>
+<table><tr><th>Método</th><th>Endpoint</th><th>Uso</th></tr>
+<tr><td>GET</td><td><code>/api/v1/titles</code></td><td>Lista, pagina e busca títulos.</td></tr>
+<tr><td>GET</td><td><code>/api/v1/movies</code></td><td>Lista filmes.</td></tr>
+<tr><td>GET</td><td><code>/api/v1/tv</code></td><td>Lista séries.</td></tr>
+<tr><td>GET</td><td><code>/api/v1/titles/{id}</code></td><td>Detalhes por UUID ou slug.</td></tr>
+<tr><td>GET</td><td><code>/api/v1/titles/{id}/ratings</code></td><td>Classificações indicativas.</td></tr>
+<tr><td>GET</td><td><code>/api/v1/genres</code></td><td>Lista gêneros.</td></tr>
+<tr><td>GET</td><td><code>/api/v1/providers</code></td><td>Lista provedores.</td></tr>
+<tr><td>GET</td><td><code>/api/v1/stats</code></td><td>Estatísticas do catálogo.</td></tr>
+</table>
+<p>Listagens aceitam <code>page</code>, <code>limit</code> (máx. 100), <code>search</code>, <code>type=movie|tv</code>, <code>genre_id</code>, <code>with_poster=true</code> e <code>has_poster=true</code>.</p>
+<h2>Importação</h2>
+<table><tr><th>Método</th><th>Endpoint</th><th>Uso</th></tr>
+<tr><td>POST</td><td><code>/api/v1/providers/tmdb/movie/{id}</code></td><td>Importa filme detalhado por ID TMDb.</td></tr>
+<tr><td>POST</td><td><code>/api/v1/providers/tmdb/tv/{id}</code></td><td>Importa série detalhada por ID TMDb.</td></tr>
+<tr><td>POST</td><td><code>/api/v1/providers/tmdb/batch?type=movie&amp;category=popular&amp;pages=1</code></td><td>Importa lote TMDb; use poucos lotes.</td></tr>
+<tr><td>POST</td><td><code>/api/v1/providers/tmdb/discover?type=tv&amp;category=dorama&amp;pages=1</code></td><td>Descobre e importa categorias.</td></tr>
+<tr><td>POST</td><td><code>/api/v1/providers/tmdb/sync?pages=1</code></td><td>Sincroniza novidades.</td></tr>
+<tr><td>POST</td><td><code>/api/v1/providers/tmdb/dump</code></td><td>Importa dump básico; não garante posters.</td></tr>
+</table>
+<h2>Exemplo</h2><pre>curl "https://SEU_HOST/api/v1/titles?type=tv&amp;with_poster=true&amp;limit=20" \
+  -H "X-API-Key: SUA_CHAVE"</pre>
+<h2>Emulação TMDb</h2><p>As rotas <code>/3/...</code> são compatíveis com clientes TMDb. Detalhes: <code>GET /3/movie/{id}</code>, <code>GET /3/tv/{id}</code>, <code>GET /3/search/movie?query=...</code> e <code>GET /3/search/tv?query=...</code>.</p>
+<h2>Imagens</h2><p>O campo <code>poster_path</code> é relativo. Monte a URL como <code>https://image.tmdb.org/t/p/w342{poster_path}</code>.</p>
+<h2>Erros</h2><p><code>401</code> indica API key ausente/inválida; <code>400</code> entrada inválida; <code>404</code> recurso inexistente; <code>5xx</code> falha interna/upstream.</p>
+</body>
+</html>

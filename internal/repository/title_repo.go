@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"korpdb/internal/model"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -348,8 +349,11 @@ func (r *TitleRepository) Create(ctx context.Context, input model.CreateTitleInp
 
 	// Insere gêneros desconhecidos e vincula
 	if len(input.Genres) > 0 {
+		genres := append([]model.Genre(nil), input.Genres...)
+		// Ordena os locks por ID para reduzir deadlocks entre criações concorrentes.
+		sort.SliceStable(genres, func(i, j int) bool { return genres[i].ID < genres[j].ID })
 		b := &pgx.Batch{}
-		for _, g := range input.Genres {
+		for _, g := range genres {
 			b.Queue(`INSERT INTO genres (id, name) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name`, g.ID, g.Name)
 			b.Queue(`INSERT INTO title_genres (title_id, genre_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, id, g.ID)
 		}
